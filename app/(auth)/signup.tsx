@@ -71,30 +71,35 @@ export default function SignupScreen() {
     if (!validate()) return;
 
     setLoading(true);
-    const success = await register(fullName, email, phone, password);
+    const res = await register(fullName, email, phone, password);
     setLoading(false);
 
-    if (success) {
-      router.replace('/(tabs)/home');
+    if (res.success) {
+      Alert.alert(
+        'Account Created Successfully!',
+        `Welcome to ShopEasy, ${fullName.trim()}! Your customer account is active.`,
+        [
+          {
+            text: 'Start Shopping',
+            onPress: () => router.replace('/(tabs)/home'),
+          },
+        ]
+      );
     } else {
-      Alert.alert('Error', 'Unable to create account. Please try again.');
+      if (
+        res.message?.toLowerCase().includes('already in use') ||
+        res.message?.toLowerCase().includes('already registered')
+      ) {
+        setErrors((prev) => ({ ...prev, email: res.message || 'Email already registered' }));
+      }
+      Alert.alert('Registration Failed', res.message || 'Unable to create account. Please try again.');
     }
   };
 
   const handleSocialPlaceholder = (provider: string) => {
     Alert.alert(
       `${provider} Sign Up`,
-      `${provider} authentication will connect with your verified account. Proceeding with instant demo access.`,
-      [
-        {
-          text: 'Continue as Guest',
-          onPress: async () => {
-            await register('ShopEasy User', 'user@shopeasy.ng', '+234800000000');
-            router.replace('/(tabs)/home');
-          },
-        },
-        { text: 'Cancel', style: 'cancel' },
-      ]
+      `${provider} registration is coming soon. Please create your customer account with your details above.`
     );
   };
 

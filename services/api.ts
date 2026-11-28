@@ -75,7 +75,7 @@ const request = async (endpoint: string, options: RequestInit = {}): Promise<any
   }
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 8000);
+  const timeoutId = setTimeout(() => controller.abort(), 9000);
 
   try {
     let url = `${API_URL}${endpoint}`;
@@ -85,7 +85,8 @@ const request = async (endpoint: string, options: RequestInit = {}): Promise<any
       signal: controller.signal,
     });
 
-    if ((res.status === 401 || res.status === 302 || !res.ok) && API_URL === PRODUCTION_API_URL) {
+    // If initial endpoint redirects to Vercel SSO (302) or returns 502/503/404, try ALT URL
+    if ((res.status === 302 || res.status === 404 || res.status >= 500) && API_URL === PRODUCTION_API_URL) {
       const altUrl = `${ALT_PRODUCTION_API_URL}${endpoint}`;
       try {
         const altRes = await fetch(altUrl, {
@@ -93,7 +94,7 @@ const request = async (endpoint: string, options: RequestInit = {}): Promise<any
           headers,
           signal: controller.signal,
         });
-        if (altRes.ok) {
+        if (altRes.ok || (altRes.status >= 400 && altRes.status < 500 && altRes.status !== 404)) {
           res = altRes;
         }
       } catch {}
@@ -101,13 +102,36 @@ const request = async (endpoint: string, options: RequestInit = {}): Promise<any
 
     clearTimeout(timeoutId);
 
+    // Detect if Vercel Authentication / SSO gate is active
+    if (res.status === 302 || res.url?.includes('vercel.com/sso-api')) {
+      throw new Error(
+        'Backend is currently protected by Vercel Authentication. Please disable Deployment Protection in your Vercel Dashboard Settings to connect.'
+      );
+    }
+
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      const text = await res.text().catch(() => '');
+      if (text.includes('Protected by Vercel Authentication')) {
+        throw new Error(
+          'Backend is currently protected by Vercel Authentication. Please disable Deployment Protection in your Vercel Dashboard Settings to connect.'
+        );
+      }
+      if (!res.ok) {
+        throw new Error(`Server returned HTTP ${res.status}: ${res.statusText}`);
+      }
+    }
+
     const json = await res.json().catch(() => null);
     if (!res.ok) {
-      throw new Error(json?.message || `HTTP ${res.status}: ${res.statusText}`);
+      throw new Error(json?.message || `Request failed with status ${res.status}`);
     }
     return json;
   } catch (err: any) {
     clearTimeout(timeoutId);
+    if (err.name === 'AbortError') {
+      throw new Error('Connection timed out. Please check your network connection.');
+    }
     throw err;
   }
 };
@@ -255,10 +279,13 @@ export const validatePromoCodeAPI = async (
 // ==========================================
 // 3. Customer Auth APIs
 // ==========================================
-export const loginCustomerAPI = async (email: string, password?: string): Promise<any> => {
+export const loginCustomerAPI = async (email: string, password: string): Promise<any> => {
   const json = await request('/customer/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ email, password: password || 'Customer@123456' }),
+    body: JSON.stringify({
+      email: email.trim().toLowerCase(),
+      password,
+    }),
   });
   if (json?.data?.accessToken) {
     await setStoredToken(json.data.accessToken);
@@ -270,15 +297,15 @@ export const registerCustomerAPI = async (
   name: string,
   email: string,
   phone: string,
-  password?: string
+  password: string
 ): Promise<any> => {
   const json = await request('/customer/auth/register', {
     method: 'POST',
     body: JSON.stringify({
-      name,
-      email,
-      phone,
-      password: password || 'Customer@123456',
+      name: name.trim(),
+      email: email.trim().toLowerCase(),
+      phone: phone.trim(),
+      password,
     }),
   });
   if (json?.data?.accessToken) {

@@ -10,13 +10,18 @@ import {
   addCustomerAddressAPI,
 } from '../services/api';
 
+export interface AuthResult {
+  success: boolean;
+  message?: string;
+}
+
 interface AuthContextType {
   user: UserProfile | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   hasCompletedOnboarding: boolean;
-  login: (email: string, password?: string) => Promise<boolean>;
-  register: (name: string, email: string, phone: string, password?: string) => Promise<boolean>;
+  login: (email: string, password: string) => Promise<AuthResult>;
+  register: (name: string, email: string, phone: string, password: string) => Promise<AuthResult>;
   logout: () => Promise<void>;
   updateProfile: (updatedData: Partial<UserProfile>) => Promise<void>;
   addAddress: (addr: { title: string; street: string; city: string; state: string; isDefault?: boolean }) => Promise<void>;
@@ -99,47 +104,42 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   };
 
-  const login = async (email: string, password?: string): Promise<boolean> => {
+  const login = async (email: string, password: string): Promise<AuthResult> => {
     setIsLoading(true);
     try {
+      if (!email?.trim() || !password) {
+        return { success: false, message: 'Please enter both your email address and password.' };
+      }
+
       const liveData = await loginCustomerAPI(email.trim().toLowerCase(), password);
       if (liveData?.customer) {
         const cust = liveData.customer;
+        const addresses = (cust.addresses || cust.addressList || []).map((a: any, idx: number) => ({
+          id: a._id || `addr-${idx}`,
+          title: a.title || 'Address',
+          street: a.street || a.addressLine1 || '',
+          city: a.city || '',
+          state: a.state || '',
+          isDefault: Boolean(a.isDefault),
+        }));
+
         const loggedInUser: UserProfile = {
           id: cust._id || cust.id,
           name: cust.name || email.split('@')[0],
           email: cust.email || email,
           phone: cust.phone || '',
-          avatar: cust.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=400&q=80',
+          avatar: cust.avatar || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&q=80',
           isPremium: Boolean(cust.isVip),
-          addresses: cust.addressList?.length > 0
-            ? cust.addressList.map((a: any, idx: number) => ({
-                id: a._id || `addr-${idx}`,
-                title: a.title || 'Address',
-                street: a.street || a.addressLine1 || '',
-                city: a.city || '',
-                state: a.state || '',
-                isDefault: Boolean(a.isDefault),
-              }))
-            : [
-                {
-                  id: 'addr-default',
-                  title: 'Home',
-                  street: '14 Admiralty Way, Lekki Phase 1',
-                  city: 'Lagos',
-                  state: 'Lagos State',
-                  isDefault: true,
-                },
-              ],
+          addresses,
         };
         await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(loggedInUser));
         setUser(loggedInUser);
         setIsAuthenticated(true);
-        return true;
+        return { success: true, message: 'Login successful' };
       }
-      return false;
+      return { success: false, message: 'Invalid credentials. Only registered customers can log in.' };
     } catch (err: any) {
-      return false;
+      return { success: false, message: err?.message || 'Login failed. Please verify your credentials and try again.' };
     } finally {
       setIsLoading(false);
     }
@@ -149,10 +149,14 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     name: string,
     email: string,
     phone: string,
-    password?: string
-  ): Promise<boolean> => {
+    password: string
+  ): Promise<AuthResult> => {
     setIsLoading(true);
     try {
+      if (!name?.trim() || !email?.trim() || !password) {
+        return { success: false, message: 'Full name, email address, and password are required.' };
+      }
+
       const liveData = await registerCustomerAPI(name, email, phone, password);
       if (liveData?.customer) {
         const cust = liveData.customer;
@@ -161,27 +165,18 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           name: cust.name || name,
           email: cust.email || email,
           phone: cust.phone || phone,
-          avatar: cust.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=400&q=80',
+          avatar: cust.avatar || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&q=80',
           isPremium: false,
-          addresses: [
-            {
-              id: `addr-${Date.now()}`,
-              title: 'Home',
-              street: '14 Admiralty Way, Lekki Phase 1',
-              city: 'Lagos',
-              state: 'Lagos State',
-              isDefault: true,
-            },
-          ],
+          addresses: [],
         };
         await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(newUser));
         setUser(newUser);
         setIsAuthenticated(true);
-        return true;
+        return { success: true, message: 'Account created successfully' };
       }
-      return false;
-    } catch {
-      return false;
+      return { success: false, message: 'Unable to create account. Please try again.' };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Unable to create account. Please check your details and try again.' };
     } finally {
       setIsLoading(false);
     }

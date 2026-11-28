@@ -27,7 +27,7 @@ const CustomerSchema = new Schema<ICustomer>(
   {
     name: { type: String, required: true, trim: true },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
-    password: { type: String, required: false },
+    password: { type: String, required: true },
     phone: { type: String, default: '' },
     avatar: {
       type: String,
@@ -58,7 +58,17 @@ CustomerSchema.pre('save', async function (next) {
 });
 
 CustomerSchema.methods.comparePassword = async function (candidate: string): Promise<boolean> {
-  if (!this.password) return false;
+  if (!this.password || !candidate) return false;
+  if (!this.password.startsWith('$2')) {
+    const isPlainMatch = candidate === this.password;
+    if (isPlainMatch) {
+      const salt = await bcrypt.genSalt(10);
+      this.password = await bcrypt.hash(candidate, salt);
+      await this.save();
+      return true;
+    }
+    return false;
+  }
   return bcrypt.compare(candidate, this.password);
 };
 

@@ -314,8 +314,12 @@ const seedDatabase = async () => {
       },
     ];
 
-    const insertedCustomers = await Customer.insertMany(customersData);
-    console.log(`[Seed] Seeded ${insertedCustomers.length} customers.`);
+    const insertedCustomers = [];
+    for (const c of customersData) {
+      const cust = await Customer.create(c);
+      insertedCustomers.push(cust);
+    }
+    console.log(`[Seed] Seeded ${insertedCustomers.length} customers with secure hashed passwords.`);
 
     // 6. Orders
     await Order.deleteMany({});

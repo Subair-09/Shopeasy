@@ -6,21 +6,21 @@ export const customerRegister = async (req: Request, res: Response): Promise<voi
   try {
     const { name, email, password, phone } = req.body;
 
-    const existing = await Customer.findOne({ email: email.toLowerCase() });
+    const existing = await Customer.findOne({ email: email.toLowerCase().trim() });
     if (existing) {
-      res.status(400).json({ success: false, message: 'Email address is already in use' });
+      res.status(400).json({ success: false, message: 'Email address is already in use. Please log in.' });
       return;
     }
 
     const customer = await Customer.create({
-      name,
-      email: email.toLowerCase(),
+      name: name.trim(),
+      email: email.toLowerCase().trim(),
       password,
-      phone,
+      phone: phone ? phone.trim() : '',
       isActive: true,
       totalOrders: 0,
       totalSpentKobo: 0,
-      addressList: [],
+      addresses: [],
     });
 
     const tokenPayload = {
@@ -43,6 +43,7 @@ export const customerRegister = async (req: Request, res: Response): Promise<voi
           email: customer.email,
           phone: customer.phone,
           avatar: customer.avatar,
+          addresses: customer.addresses || [],
         },
         accessToken,
         refreshToken,
@@ -57,9 +58,9 @@ export const customerLogin = async (req: Request, res: Response): Promise<void> 
   try {
     const { email, password } = req.body;
 
-    const customer = await Customer.findOne({ email: email.toLowerCase() });
+    const customer = await Customer.findOne({ email: email.toLowerCase().trim() });
     if (!customer) {
-      res.status(401).json({ success: false, message: 'Invalid email or password' });
+      res.status(401).json({ success: false, message: 'No account found with this email. Please sign up.' });
       return;
     }
 
@@ -70,7 +71,7 @@ export const customerLogin = async (req: Request, res: Response): Promise<void> 
 
     const isMatch = await customer.comparePassword(password);
     if (!isMatch) {
-      res.status(401).json({ success: false, message: 'Invalid email or password' });
+      res.status(401).json({ success: false, message: 'Incorrect password. Please try again.' });
       return;
     }
 
@@ -97,6 +98,7 @@ export const customerLogin = async (req: Request, res: Response): Promise<void> 
           email: customer.email,
           phone: customer.phone,
           avatar: customer.avatar,
+          addresses: customer.addresses || [],
         },
         accessToken,
         refreshToken,
@@ -144,21 +146,27 @@ export const customerUpdateProfile = async (req: any, res: Response): Promise<vo
 export const customerAddAddress = async (req: any, res: Response): Promise<void> => {
   try {
     const customer = req.customer;
-    const { fullName, phone, street, city, state, postalCode, country, isDefault } = req.body;
+    const { title = 'Home', street, city, state, isDefault } = req.body;
 
-    if (isDefault) {
-      customer.addressList.forEach((a: any) => (a.isDefault = false));
+    if (!street || !city || !state) {
+      res.status(400).json({ success: false, message: 'Street, city, and state are required' });
+      return;
     }
 
-    customer.addressList.push({
-      fullName: fullName || customer.name,
-      phone: phone || customer.phone,
+    if (!customer.addresses) {
+      customer.addresses = [];
+    }
+
+    if (isDefault) {
+      customer.addresses.forEach((a: any) => (a.isDefault = false));
+    }
+
+    customer.addresses.push({
+      title,
       street,
       city,
       state,
-      postalCode,
-      country: country || 'Nigeria',
-      isDefault: isDefault || customer.addressList.length === 0,
+      isDefault: isDefault || customer.addresses.length === 0,
     });
 
     await customer.save();
@@ -166,7 +174,7 @@ export const customerAddAddress = async (req: any, res: Response): Promise<void>
     res.status(201).json({
       success: true,
       message: 'Address added successfully',
-      data: { addresses: customer.addressList },
+      data: { addresses: customer.addresses },
     });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });

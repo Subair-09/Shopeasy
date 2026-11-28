@@ -146,9 +146,9 @@ export default function ProfileScreen() {
             style={styles.avatarImage}
           />
           <View style={styles.profileTextCol}>
-            <Text style={styles.profileName}>{user?.name || 'Nurudeen Adewale'}</Text>
+            <Text style={styles.profileName}>{user?.name || 'Customer'}</Text>
             <Text style={styles.profileEmail}>
-              {user?.email || 'nurudeen@example.com'}
+              {user?.email || 'Sign in to access your account'}
             </Text>
           </View>
           <Ionicons name="chevron-forward" size={20} color={Colors.secondaryText} />

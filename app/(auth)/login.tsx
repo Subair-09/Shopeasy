@@ -48,30 +48,20 @@ export default function LoginScreen() {
     if (!validate()) return;
 
     setLoading(true);
-    const success = await login(email, password);
+    const res = await login(email, password);
     setLoading(false);
 
-    if (success) {
+    if (res.success) {
       router.replace('/(tabs)/home');
     } else {
-      Alert.alert('Login Failed', 'Please verify your credentials and try again.');
+      Alert.alert('Login Failed', res.message || 'Please verify your credentials and try again.');
     }
   };
 
   const handleSocialPlaceholder = (provider: string) => {
     Alert.alert(
       `${provider} Login`,
-      `Login with ${provider} is ready for production credentials. You can continue instantly with standard demo session.`,
-      [
-        {
-          text: 'Continue to App',
-          onPress: async () => {
-            await login('nurudeen@example.com');
-            router.replace('/(tabs)/home');
-          },
-        },
-        { text: 'Cancel', style: 'cancel' },
-      ]
+      `${provider} login is coming soon. Please log in with your registered customer email and password.`
     );
   };
 
