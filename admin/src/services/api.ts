@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 // Live production API endpoint on Vercel
-const LIVE_API_BASE = 'https://backend-9e74cbhds-subair-09s-projects.vercel.app/api/v1/admin';
+const LIVE_API_BASE = 'https://backend-subair-09s-projects.vercel.app/api/v1/admin';
 
 export const API_BASE = (import.meta as any).env?.VITE_API_URL || LIVE_API_BASE;
 
@@ -10,7 +10,7 @@ export const apiClient = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 10000,
+  timeout: 12000,
 });
 
 apiClient.interceptors.request.use((config) => {
@@ -24,11 +24,16 @@ apiClient.interceptors.request.use((config) => {
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
-      localStorage.removeItem('adminToken');
-      localStorage.removeItem('adminUser');
-      if (window.location.pathname !== '/login') {
-        window.location.href = '/login';
+    // Never trigger global redirect for the login endpoint itself
+    const isLoginEndpoint = error.config?.url?.includes('/auth/login');
+    if (error.response?.status === 401 && !isLoginEndpoint) {
+      const hadToken = Boolean(localStorage.getItem('adminToken'));
+      if (hadToken) {
+        localStorage.removeItem('adminToken');
+        localStorage.removeItem('adminUser');
+        if (window.location.pathname !== '/login') {
+          window.location.href = '/login';
+        }
       }
     }
     return Promise.reject(error);

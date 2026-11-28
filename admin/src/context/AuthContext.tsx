@@ -27,15 +27,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   });
 
   const [token, setToken] = useState<string | null>(() => {
-    return localStorage.getItem('adminToken') || null;
+    const saved = localStorage.getItem('adminToken') || null;
+    if (saved) {
+      apiClient.defaults.headers.common['Authorization'] = `Bearer ${saved}`;
+    }
+    return saved;
   });
 
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
+  // Validate existing stored token ON INITIAL MOUNT only
   useEffect(() => {
-    const verifyMe = async () => {
-      if (!token) return;
+    const verifyInitialSession = async () => {
+      const savedToken = localStorage.getItem('adminToken');
+      if (!savedToken) return;
+
       try {
+        apiClient.defaults.headers.common['Authorization'] = `Bearer ${savedToken}`;
         const res = await apiClient.get('/auth/me');
         if (res.data?.success && res.data?.data?.admin) {
           const verifiedAdmin = res.data.data.admin;
@@ -48,17 +56,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           localStorage.setItem('adminUser', JSON.stringify(verifiedAdmin));
         }
       } catch (err: any) {
-        // If 401 or forbidden, clear session
+        // If 401 or forbidden, clear expired session
         if (err.response?.status === 401 || err.response?.status === 403) {
           logout();
         }
       }
     };
 
-    if (token) {
-      verifyMe();
-    }
-  }, [token]);
+    verifyInitialSession();
+  }, []);
 
   const login = async (email: string, password: string, rememberMe: boolean = false) => {
     setIsLoading(true);
@@ -80,13 +86,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         rememberMe,
       });
 
-      if (res.data?.success) {
+      if (res.data?.success && res.data?.data?.accessToken) {
         const user = res.data.data.admin;
         const jwt = res.data.data.accessToken;
-        setAdmin(user);
-        setToken(jwt);
+
+        // Persist token & user profile
         localStorage.setItem('adminUser', JSON.stringify(user));
         localStorage.setItem('adminToken', jwt);
+        apiClient.defaults.headers.common['Authorization'] = `Bearer ${jwt}`;
+
+        setAdmin(user);
+        setToken(jwt);
         setIsLoading(false);
         return { success: true };
       }
@@ -94,28 +104,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsLoading(false);
       return { success: false, message: res.data?.message || 'Invalid credentials' };
     } catch (err: any) {
-      // Offline fallback: if backend is unreachable, check authorized admin credentials
-      if (normalizedEmail === ALLOWED_ADMIN_EMAIL && password === ALLOWED_ADMIN_PASSWORD) {
-        const superUser: AdminUser = {
-          id: 'adm_super_01',
-          name: 'Nurudeen Adewale',
-          email: ALLOWED_ADMIN_EMAIL,
-          role: 'Super Admin',
-          avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80',
-        };
-        const localToken = 'auth_token_' + Date.now();
-        setAdmin(superUser);
-        setToken(localToken);
-        localStorage.setItem('adminUser', JSON.stringify(superUser));
-        localStorage.setItem('adminToken', localToken);
-        setIsLoading(false);
-        return { success: true };
-      }
-
       setIsLoading(false);
+      const message =
+        err.response?.data?.message ||
+        err.message ||
+        'Login failed. Please verify your credentials.';
       return {
         success: false,
-        message: err.response?.data?.message || 'Invalid email or password.',
+        message,
       };
     }
   };
@@ -124,6 +120,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       apiClient.post('/auth/logout').catch(() => {});
     } catch {}
+    delete apiClient.defaults.headers.common['Authorization'];
     setAdmin(null);
     setToken(null);
     localStorage.removeItem('adminUser');
