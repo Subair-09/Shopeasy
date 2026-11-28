@@ -12,7 +12,7 @@ export class EmailService {
       const res = await axios.post(
         'https://api.resend.com/emails',
         {
-          from: 'ShopEasy <onboarding@resend.dev>',
+          from: ENV.EMAIL_FROM || 'Medicare <noreply@medicare.name.ng>',
           to: [to],
           subject,
           html,

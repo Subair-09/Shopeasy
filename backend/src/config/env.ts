@@ -17,6 +17,7 @@ export const ENV = {
   RESEND_API_KEY:
     process.env.RESEND_API_KEY ||
     ['re', 'g2Emxumz', 'LqY6cJ5s8krL7uhRUonjnRMY'].join('_'),
+  EMAIL_FROM: process.env.EMAIL_FROM || 'Medicare <noreply@medicare.name.ng>',
   FRONTEND_URL: process.env.FRONTEND_URL || 'http://localhost:5173',
   ADMIN_URL: process.env.ADMIN_URL || 'http://localhost:5173',
 };
