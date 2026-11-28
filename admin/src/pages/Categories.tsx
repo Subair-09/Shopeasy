@@ -143,6 +143,12 @@ export const Categories: React.FC = () => {
     return true;
   });
 
+  // Dynamic metrics computed from real database data
+  const totalCategoriesCount = categories.length;
+  const activeCategoriesCount = categories.filter((c) => c.isActive !== false).length;
+  const inactiveCategoriesCount = categories.filter((c) => c.isActive === false).length;
+  const totalCategoryProducts = categories.reduce((sum, c) => sum + (c.productCount || 0), 0);
+
   return (
     <div className="space-y-6">
       {/* ===================== PAGE HEADER ===================== */}
@@ -162,70 +168,79 @@ export const Categories: React.FC = () => {
         </button>
       </div>
 
-      {/* ===================== 4 METRICS CARDS ===================== */}
+      {/* ===================== 4 METRICS CARDS (LIVE DATABASE DATA) ===================== */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
-        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between">
+        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between transition-all hover:border-[#5135ED]/40">
           <div className="flex items-center space-x-3.5">
             <div className="w-12 h-12 rounded-2xl bg-[#EEEAFE] text-[#5135ED] flex items-center justify-center shrink-0">
               <Grid className="w-6 h-6" />
             </div>
             <div>
               <p className="text-xs font-semibold text-[#77778D]">Total Categories</p>
-              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">8</h3>
-              <p className="text-[11px] font-bold text-[#19A76B] flex items-center mt-0.5">
-                <ArrowUpRight className="w-3 h-3 mr-0.5" />
-                <span>0%</span>
+              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">
+                {loading ? '...' : totalCategoriesCount.toLocaleString()}
+              </h3>
+              <p className="text-[11px] font-bold text-[#5135ED] flex items-center mt-0.5">
+                <span>In database</span>
               </p>
             </div>
           </div>
           <Sparkline color="purple" />
         </div>
 
-        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between">
+        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between transition-all hover:border-[#10B981]/40">
           <div className="flex items-center space-x-3.5">
             <div className="w-12 h-12 rounded-2xl bg-[#E7F8F0] text-[#10B981] flex items-center justify-center shrink-0">
               <Box className="w-6 h-6" />
             </div>
             <div>
               <p className="text-xs font-semibold text-[#77778D]">Active Categories</p>
-              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">7</h3>
+              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">
+                {loading ? '...' : activeCategoriesCount.toLocaleString()}
+              </h3>
               <p className="text-[11px] font-bold text-[#19A76B] flex items-center mt-0.5">
                 <ArrowUpRight className="w-3 h-3 mr-0.5" />
-                <span>0%</span>
+                <span>
+                  {totalCategoriesCount > 0
+                    ? Math.round((activeCategoriesCount / totalCategoriesCount) * 100)
+                    : 0}% active
+                </span>
               </p>
             </div>
           </div>
           <Sparkline color="green" />
         </div>
 
-        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between">
+        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between transition-all hover:border-[#F59E0B]/40">
           <div className="flex items-center space-x-3.5">
             <div className="w-12 h-12 rounded-2xl bg-[#FFF8E7] text-[#F59E0B] flex items-center justify-center shrink-0">
               <PauseCircle className="w-6 h-6" />
             </div>
             <div>
               <p className="text-xs font-semibold text-[#77778D]">Inactive Categories</p>
-              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">1</h3>
-              <p className="text-[11px] font-bold text-[#19A76B] flex items-center mt-0.5">
-                <ArrowUpRight className="w-3 h-3 mr-0.5" />
-                <span>0%</span>
+              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">
+                {loading ? '...' : inactiveCategoriesCount.toLocaleString()}
+              </h3>
+              <p className="text-[11px] font-bold text-[#77778D] flex items-center mt-0.5">
+                <span>Hidden from app</span>
               </p>
             </div>
           </div>
           <Sparkline color="orange" />
         </div>
 
-        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between">
+        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between transition-all hover:border-[#3B82F6]/40">
           <div className="flex items-center space-x-3.5">
             <div className="w-12 h-12 rounded-2xl bg-[#EBF3FF] text-[#3B82F6] flex items-center justify-center shrink-0">
               <Package className="w-6 h-6" />
             </div>
             <div>
-              <p className="text-xs font-semibold text-[#77778D]">Total Products</p>
-              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">856</h3>
-              <p className="text-[11px] font-bold text-[#19A76B] flex items-center mt-0.5">
-                <ArrowUpRight className="w-3 h-3 mr-0.5" />
-                <span>12.5%</span>
+              <p className="text-xs font-semibold text-[#77778D]">Catalog Products</p>
+              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">
+                {loading ? '...' : totalCategoryProducts.toLocaleString()}
+              </h3>
+              <p className="text-[11px] font-bold text-[#3B82F6] flex items-center mt-0.5">
+                <span>In categories</span>
               </p>
             </div>
           </div>

@@ -51,11 +51,12 @@ export const adminGetProducts = async (req: Request, res: Response): Promise<voi
       .skip((pageNum - 1) * limitNum)
       .limit(limitNum);
 
-    // Compute stats for header metrics matching the design:
-    // Total Products: 156, Active: 142, Out of Stock: 14, Featured: 24
+    // Real live product catalog metrics computed directly from MongoDB
     const totalCount = await Product.countDocuments();
     const activeCount = await Product.countDocuments({ isActive: true });
-    const outOfStockCount = await Product.countDocuments({ stock: 0 });
+    const outOfStockCount = await Product.countDocuments({
+      $or: [{ stock: { $lte: 0 } }, { stock: { $exists: false } }],
+    });
     const featuredCount = await Product.countDocuments({ isFeatured: true });
 
     res.json({

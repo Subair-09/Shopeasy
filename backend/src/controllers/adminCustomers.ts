@@ -48,9 +48,9 @@ export const adminGetCustomers = async (req: Request, res: Response): Promise<vo
     const thirtyDaysAgo = new Date();
     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
     const newCount = await Customer.countDocuments({ createdAt: { $gte: thirtyDaysAgo } });
-    // VIP customers: spent > 100,000 Naira (10,000,000 kobo) or > 5 orders
+    // VIP customers: customers with at least 1 order or spent money
     const vipCount = await Customer.countDocuments({
-      $or: [{ totalSpentKobo: { $gte: 10000000 } }, { totalOrders: { $gte: 5 } }],
+      $or: [{ totalSpentKobo: { $gt: 0 } }, { totalOrders: { $gt: 0 } }],
     });
 
     res.json({

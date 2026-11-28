@@ -17,12 +17,19 @@ import {
   Upload,
   ArrowUpRight,
   ArrowDownRight,
+  CheckCircle,
 } from 'lucide-react';
 import { Sparkline } from '../components/Sparkline';
 import { apiClient } from '../services/api';
 
 export const Products: React.FC = () => {
   const [products, setProducts] = useState<any[]>([]);
+  const [metrics, setMetrics] = useState<{
+    totalProducts: number;
+    activeProducts: number;
+    outOfStock: number;
+    featuredProducts: number;
+  } | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All Categories');
@@ -58,10 +65,14 @@ export const Products: React.FC = () => {
           status: statusFilter,
           sortBy,
           search,
+          limit: 100,
         },
       });
-      if (res.data?.success && res.data?.data?.products) {
-        setProducts(res.data.data.products);
+      if (res.data?.success && res.data?.data) {
+        setProducts(res.data.data.products || []);
+        if (res.data.data.metrics) {
+          setMetrics(res.data.data.metrics);
+        }
       } else {
         setProducts([]);
       }
@@ -187,6 +198,16 @@ export const Products: React.FC = () => {
     return true;
   });
 
+  // Dynamic metrics populated from database
+  const totalProductsCount = metrics?.totalProducts ?? products.length;
+  const activeProductsCount = metrics?.activeProducts ?? products.filter((p) => p.isActive).length;
+  const outOfStockCount = metrics?.outOfStock ?? products.filter((p) => (p.stock || 0) <= 0).length;
+  const featuredProductsCount = metrics?.featuredProducts ?? products.filter((p) => p.isFeatured).length;
+
+  const activePercent = totalProductsCount > 0 ? Math.round((activeProductsCount / totalProductsCount) * 100) : 0;
+  const outOfStockPercent = totalProductsCount > 0 ? Math.round((outOfStockCount / totalProductsCount) * 100) : 0;
+  const featuredPercent = totalProductsCount > 0 ? Math.round((featuredProductsCount / totalProductsCount) * 100) : 0;
+
   return (
     <div className="space-y-6">
       {/* ===================== PAGE HEADER ===================== */}
@@ -206,70 +227,83 @@ export const Products: React.FC = () => {
         </button>
       </div>
 
-      {/* ===================== 4 METRICS CARDS ===================== */}
+      {/* ===================== 4 METRICS CARDS (LIVE DATABASE DATA) ===================== */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
-        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between">
+        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between transition-all hover:border-[#5135ED]/40">
           <div className="flex items-center space-x-3.5">
             <div className="w-12 h-12 rounded-2xl bg-[#EEEAFE] text-[#5135ED] flex items-center justify-center shrink-0">
               <Package className="w-6 h-6" />
             </div>
             <div>
               <p className="text-xs font-semibold text-[#77778D]">Total Products</p>
-              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">156</h3>
-              <p className="text-[11px] font-bold text-[#19A76B] flex items-center mt-0.5">
-                <ArrowUpRight className="w-3 h-3 mr-0.5" />
-                <span>8.3%</span>
+              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">
+                {loading ? '...' : totalProductsCount.toLocaleString()}
+              </h3>
+              <p className="text-[11px] font-bold text-[#5135ED] flex items-center mt-0.5">
+                <span>In database</span>
               </p>
             </div>
           </div>
           <Sparkline color="purple" />
         </div>
 
-        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between">
+        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between transition-all hover:border-[#10B981]/40">
           <div className="flex items-center space-x-3.5">
             <div className="w-12 h-12 rounded-2xl bg-[#E7F8F0] text-[#10B981] flex items-center justify-center shrink-0">
               <Tag className="w-6 h-6" />
             </div>
             <div>
               <p className="text-xs font-semibold text-[#77778D]">Active Products</p>
-              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">142</h3>
+              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">
+                {loading ? '...' : activeProductsCount.toLocaleString()}
+              </h3>
               <p className="text-[11px] font-bold text-[#19A76B] flex items-center mt-0.5">
                 <ArrowUpRight className="w-3 h-3 mr-0.5" />
-                <span>7.1%</span>
+                <span>{activePercent}% active</span>
               </p>
             </div>
           </div>
           <Sparkline color="green" />
         </div>
 
-        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between">
+        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between transition-all hover:border-[#F59E0B]/40">
           <div className="flex items-center space-x-3.5">
             <div className="w-12 h-12 rounded-2xl bg-[#FFF8E7] text-[#F59E0B] flex items-center justify-center shrink-0">
               <AlertTriangle className="w-6 h-6" />
             </div>
             <div>
               <p className="text-xs font-semibold text-[#77778D]">Out of Stock</p>
-              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">14</h3>
+              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">
+                {loading ? '...' : outOfStockCount.toLocaleString()}
+              </h3>
               <p className="text-[11px] font-bold text-[#E94B59] flex items-center mt-0.5">
-                <ArrowDownRight className="w-3 h-3 mr-0.5" />
-                <span>2.1%</span>
+                {outOfStockCount > 0 ? (
+                  <ArrowDownRight className="w-3 h-3 mr-0.5" />
+                ) : (
+                  <CheckCircle className="w-3 h-3 mr-0.5 text-[#19A76B]" />
+                )}
+                <span className={outOfStockCount === 0 ? 'text-[#19A76B]' : ''}>
+                  {outOfStockCount === 0 ? 'All in stock' : `${outOfStockPercent}% of catalog`}
+                </span>
               </p>
             </div>
           </div>
           <Sparkline color="orange" />
         </div>
 
-        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between">
+        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between transition-all hover:border-[#3B82F6]/40">
           <div className="flex items-center space-x-3.5">
             <div className="w-12 h-12 rounded-2xl bg-[#EBF3FF] text-[#3B82F6] flex items-center justify-center shrink-0">
               <Star className="w-6 h-6" />
             </div>
             <div>
               <p className="text-xs font-semibold text-[#77778D]">Featured Products</p>
-              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">24</h3>
-              <p className="text-[11px] font-bold text-[#19A76B] flex items-center mt-0.5">
+              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">
+                {loading ? '...' : featuredProductsCount.toLocaleString()}
+              </h3>
+              <p className="text-[11px] font-bold text-[#3B82F6] flex items-center mt-0.5">
                 <ArrowUpRight className="w-3 h-3 mr-0.5" />
-                <span>12.5%</span>
+                <span>{featuredPercent}% featured</span>
               </p>
             </div>
           </div>
@@ -345,6 +379,29 @@ export const Products: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Dynamic Count Banner */}
+      <div className="flex items-center justify-between text-xs text-[#77778D] px-1 font-medium">
+        <span>
+          Showing <strong className="text-[#15152D] font-bold">{filteredProducts.length}</strong> of{' '}
+          <strong className="text-[#15152D] font-bold">{totalProductsCount}</strong> product(s) in catalog
+        </span>
+      </div>
+
+      {/* Empty State */}
+      {filteredProducts.length === 0 && !loading && (
+        <div className="bg-white rounded-3xl p-12 text-center border border-[#E8E7F0] shadow-xs">
+          <div className="w-14 h-14 rounded-2xl bg-[#EEEAFE] text-[#5135ED] flex items-center justify-center mx-auto mb-3">
+            <Package className="w-7 h-7" />
+          </div>
+          <h3 className="font-extrabold text-sm text-[#15152D]">No products found</h3>
+          <p className="text-xs text-[#77778D] mt-1 max-w-sm mx-auto">
+            {search || categoryFilter !== 'All Categories' || statusFilter !== 'All Status'
+              ? 'No products matched your search or filter criteria. Try resetting filters.'
+              : 'No products are currently in your database. Click Add Product to create one.'}
+          </p>
+        </div>
+      )}
 
       {/* ===================== PRODUCTS GRID ===================== */}
       {viewMode === 'grid' ? (

@@ -20,6 +20,21 @@ import { apiClient } from '../services/api';
 export const Orders: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'All' | 'Pending' | 'Processing' | 'Shipped' | 'Delivered' | 'Cancelled'>('All');
   const [orders, setOrders] = useState<any[]>([]);
+  const [counts, setCounts] = useState<{
+    all: number;
+    pending: number;
+    processing: number;
+    shipped: number;
+    delivered: number;
+    cancelled: number;
+  }>({
+    all: 0,
+    pending: 0,
+    processing: 0,
+    shipped: 0,
+    delivered: 0,
+    cancelled: 0,
+  });
   const [loading, setLoading] = useState<boolean>(true);
   const [search, setSearch] = useState('');
   const [selectedOrder, setSelectedOrder] = useState<any | null>(null);
@@ -36,8 +51,11 @@ export const Orders: React.FC = () => {
       const res = await apiClient.get('/orders', {
         params: { status: activeTab, search },
       });
-      if (res.data?.success && res.data?.data?.orders) {
-        setOrders(res.data.data.orders);
+      if (res.data?.success && res.data?.data) {
+        setOrders(res.data.data.orders || []);
+        if (res.data.data.counts) {
+          setCounts(res.data.data.counts);
+        }
       } else {
         setOrders([]);
       }
@@ -113,70 +131,77 @@ export const Orders: React.FC = () => {
         </div>
       </div>
 
-      {/* ===================== 4 METRICS CARDS ===================== */}
+      {/* ===================== 4 METRICS CARDS (LIVE DATABASE DATA) ===================== */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
-        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between">
+        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between transition-all hover:border-[#5135ED]/40">
           <div className="flex items-center space-x-3.5">
             <div className="w-12 h-12 rounded-2xl bg-[#EEEAFE] text-[#5135ED] flex items-center justify-center shrink-0">
               <ShoppingCart className="w-6 h-6" />
             </div>
             <div>
               <p className="text-xs font-semibold text-[#77778D]">Total Orders</p>
-              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">248</h3>
-              <p className="text-[11px] font-bold text-[#19A76B] flex items-center mt-0.5">
-                <ArrowUpRight className="w-3 h-3 mr-0.5" />
-                <span>12.5%</span>
+              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">
+                {loading ? '...' : (counts.all ?? orders.length).toLocaleString()}
+              </h3>
+              <p className="text-[11px] font-bold text-[#5135ED] flex items-center mt-0.5">
+                <span>In database</span>
               </p>
             </div>
           </div>
           <Sparkline color="purple" />
         </div>
 
-        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between">
+        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between transition-all hover:border-[#10B981]/40">
           <div className="flex items-center space-x-3.5">
             <div className="w-12 h-12 rounded-2xl bg-[#E7F8F0] text-[#10B981] flex items-center justify-center shrink-0">
               <CheckCircle2 className="w-6 h-6" />
             </div>
             <div>
               <p className="text-xs font-semibold text-[#77778D]">Delivered Orders</p>
-              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">180</h3>
+              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">
+                {loading ? '...' : (counts.delivered ?? 0).toLocaleString()}
+              </h3>
               <p className="text-[11px] font-bold text-[#19A76B] flex items-center mt-0.5">
                 <ArrowUpRight className="w-3 h-3 mr-0.5" />
-                <span>10.2%</span>
+                <span>
+                  {counts.all > 0 ? Math.round((counts.delivered / counts.all) * 100) : 0}% delivered
+                </span>
               </p>
             </div>
           </div>
           <Sparkline color="green" />
         </div>
 
-        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between">
+        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between transition-all hover:border-[#F59E0B]/40">
           <div className="flex items-center space-x-3.5">
             <div className="w-12 h-12 rounded-2xl bg-[#FFF8E7] text-[#F59E0B] flex items-center justify-center shrink-0">
               <Clock className="w-6 h-6" />
             </div>
             <div>
               <p className="text-xs font-semibold text-[#77778D]">Processing Orders</p>
-              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">46</h3>
-              <p className="text-[11px] font-bold text-[#19A76B] flex items-center mt-0.5">
-                <ArrowUpRight className="w-3 h-3 mr-0.5" />
-                <span>8.1%</span>
+              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">
+                {loading ? '...' : (counts.processing ?? 0).toLocaleString()}
+              </h3>
+              <p className="text-[11px] font-bold text-[#F59E0B] flex items-center mt-0.5">
+                <span>In progress</span>
               </p>
             </div>
           </div>
           <Sparkline color="orange" />
         </div>
 
-        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between">
+        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between transition-all hover:border-[#3B82F6]/40">
           <div className="flex items-center space-x-3.5">
             <div className="w-12 h-12 rounded-2xl bg-[#EBF3FF] text-[#3B82F6] flex items-center justify-center shrink-0">
               <Truck className="w-6 h-6" />
             </div>
             <div>
               <p className="text-xs font-semibold text-[#77778D]">Pending Orders</p>
-              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">22</h3>
-              <p className="text-[11px] font-bold text-[#19A76B] flex items-center mt-0.5">
-                <ArrowUpRight className="w-3 h-3 mr-0.5" />
-                <span>5.7%</span>
+              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">
+                {loading ? '...' : (counts.pending ?? 0).toLocaleString()}
+              </h3>
+              <p className="text-[11px] font-bold text-[#3B82F6] flex items-center mt-0.5">
+                <span>Awaiting fulfillment</span>
               </p>
             </div>
           </div>
@@ -189,12 +214,12 @@ export const Orders: React.FC = () => {
         {/* Status Tabs */}
         <div className="flex items-center space-x-2 overflow-x-auto pb-1 lg:pb-0">
           {[
-            { label: 'All', count: 248 },
-            { label: 'Pending', count: 22 },
-            { label: 'Processing', count: 46 },
-            { label: 'Shipped', count: 38 },
-            { label: 'Delivered', count: 180 },
-            { label: 'Cancelled', count: 12 },
+            { label: 'All', count: counts.all },
+            { label: 'Pending', count: counts.pending },
+            { label: 'Processing', count: counts.processing },
+            { label: 'Shipped', count: counts.shipped },
+            { label: 'Delivered', count: counts.delivered },
+            { label: 'Cancelled', count: counts.cancelled },
           ].map((tab) => {
             const isActive = activeTab === tab.label;
             return (
@@ -335,21 +360,14 @@ export const Orders: React.FC = () => {
           </table>
         </div>
 
-        {/* Pagination */}
+        {/* Pagination & Count */}
         <div className="p-4 border-t border-[#E8E7F0] flex items-center justify-between text-xs text-[#77778D] font-semibold">
-          <p>Showing 1 – 5 of 248 orders</p>
+          <p>
+            Showing <strong className="text-[#15152D] font-bold">{filteredOrders.length}</strong> of{' '}
+            <strong className="text-[#15152D] font-bold">{counts.all}</strong> order(s)
+          </p>
           <div className="flex items-center space-x-1">
-            <button className="p-1.5 rounded-lg border border-[#E8E7F0] hover:bg-gray-50">
-              <ChevronLeft className="w-3.5 h-3.5" />
-            </button>
-            <button className="px-3 py-1.5 rounded-lg bg-[#5135ED] text-white font-bold">1</button>
-            <button className="px-3 py-1.5 rounded-lg border border-[#E8E7F0] hover:bg-gray-50">2</button>
-            <button className="px-3 py-1.5 rounded-lg border border-[#E8E7F0] hover:bg-gray-50">3</button>
-            <span className="px-1 text-gray-400">...</span>
-            <button className="px-3 py-1.5 rounded-lg border border-[#E8E7F0] hover:bg-gray-50">50</button>
-            <button className="p-1.5 rounded-lg border border-[#E8E7F0] hover:bg-gray-50">
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
+            <span className="text-[11px] text-[#77778D]">Database synchronized</span>
           </div>
         </div>
       </div>

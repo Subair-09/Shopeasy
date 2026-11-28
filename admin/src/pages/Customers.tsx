@@ -1,6 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import {
   Users,
+  UserCheck,
+  Star,
+  Crown,
+  ArrowUpRight,
   Download,
   Plus,
   Search,
@@ -16,10 +20,17 @@ import {
   XCircle,
   Loader2,
 } from 'lucide-react';
+import { Sparkline } from '../components/Sparkline';
 import { apiClient } from '../services/api';
 
 export const Customers: React.FC = () => {
   const [customers, setCustomers] = useState<any[]>([]);
+  const [metrics, setMetrics] = useState<{
+    totalCustomers: number;
+    activeCustomers: number;
+    newCustomers: number;
+    vipCustomers: number;
+  } | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All Customers');
@@ -50,8 +61,11 @@ export const Customers: React.FC = () => {
           limit: 100,
         },
       });
-      if (res.data?.success && res.data?.data?.customers) {
-        setCustomers(res.data.data.customers);
+      if (res.data?.success && res.data?.data) {
+        setCustomers(res.data.data.customers || []);
+        if (res.data.data.metrics) {
+          setMetrics(res.data.data.metrics);
+        }
       } else {
         setCustomers([]);
       }
@@ -162,6 +176,23 @@ export const Customers: React.FC = () => {
       return dateB - dateA;
     });
 
+  // Real dynamic metrics calculated from database
+  const totalCount = metrics?.totalCustomers ?? customers.length;
+  const activeCount = metrics?.activeCustomers ?? customers.filter((c) => c.isActive).length;
+  const newCount =
+    metrics?.newCustomers ??
+    customers.filter((c) => {
+      if (!c.createdAt) return true;
+      const diffDays = (Date.now() - new Date(c.createdAt).getTime()) / (1000 * 60 * 60 * 24);
+      return diffDays <= 30;
+    }).length;
+  const vipCount =
+    metrics?.vipCustomers ??
+    customers.filter((c) => (c.totalOrders || 0) > 0 || (c.totalSpentKobo || 0) > 0).length;
+
+  const activePercent = totalCount > 0 ? Math.round((activeCount / totalCount) * 100) : 0;
+  const newPercent = totalCount > 0 ? Math.round((newCount / totalCount) * 100) : 0;
+
   return (
     <div className="space-y-6">
       {/* ===================== PAGE HEADER ===================== */}
@@ -187,6 +218,83 @@ export const Customers: React.FC = () => {
             <Plus className="w-4 h-4" />
             <span>Add Customer</span>
           </button>
+        </div>
+      </div>
+
+      {/* ===================== 4 METRICS CARDS (LIVE DATABASE DATA) ===================== */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
+        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between transition-all hover:border-[#5135ED]/40">
+          <div className="flex items-center space-x-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-[#EEEAFE] text-[#5135ED] flex items-center justify-center shrink-0">
+              <Users className="w-6 h-6" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-[#77778D]">Total Customers</p>
+              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">
+                {loading ? '...' : totalCount.toLocaleString()}
+              </h3>
+              <p className="text-[11px] font-bold text-[#5135ED] flex items-center mt-0.5">
+                <span>In database</span>
+              </p>
+            </div>
+          </div>
+          <Sparkline color="purple" />
+        </div>
+
+        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between transition-all hover:border-[#10B981]/40">
+          <div className="flex items-center space-x-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-[#E7F8F0] text-[#10B981] flex items-center justify-center shrink-0">
+              <UserCheck className="w-6 h-6" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-[#77778D]">Active Customers</p>
+              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">
+                {loading ? '...' : activeCount.toLocaleString()}
+              </h3>
+              <p className="text-[11px] font-bold text-[#19A76B] flex items-center mt-0.5">
+                <ArrowUpRight className="w-3 h-3 mr-0.5" />
+                <span>{activePercent}% active rate</span>
+              </p>
+            </div>
+          </div>
+          <Sparkline color="green" />
+        </div>
+
+        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between transition-all hover:border-[#F59E0B]/40">
+          <div className="flex items-center space-x-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-[#FFF8E7] text-[#F59E0B] flex items-center justify-center shrink-0">
+              <Star className="w-6 h-6" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-[#77778D]">New Customers</p>
+              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">
+                {loading ? '...' : newCount.toLocaleString()}
+              </h3>
+              <p className="text-[11px] font-bold text-[#F59E0B] flex items-center mt-0.5">
+                <ArrowUpRight className="w-3 h-3 mr-0.5" />
+                <span>Last 30 days ({newPercent}%)</span>
+              </p>
+            </div>
+          </div>
+          <Sparkline color="orange" />
+        </div>
+
+        <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between transition-all hover:border-[#3B82F6]/40">
+          <div className="flex items-center space-x-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-[#EBF3FF] text-[#3B82F6] flex items-center justify-center shrink-0">
+              <Crown className="w-6 h-6" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-[#77778D]">VIP Customers</p>
+              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">
+                {loading ? '...' : vipCount.toLocaleString()}
+              </h3>
+              <p className="text-[11px] font-bold text-[#3B82F6] flex items-center mt-0.5">
+                <span>Orders / high spend</span>
+              </p>
+            </div>
+          </div>
+          <Sparkline color="blue" />
         </div>
       </div>
 
