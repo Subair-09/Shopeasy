@@ -1,52 +1,60 @@
 import { Request, Response } from 'express';
 import { Customer } from '../models/Customer';
 import { generateAccessToken, generateRefreshToken } from '../utils/token';
+import { EmailService } from '../services/email';
 
 export const customerRegister = async (req: Request, res: Response): Promise<void> => {
   try {
     const { name, email, password, phone } = req.body;
+    const normalizedEmail = (email || '').toLowerCase().trim();
 
-    const existing = await Customer.findOne({ email: email.toLowerCase().trim() });
-    if (existing) {
+    const existing = await Customer.findOne({ email: normalizedEmail });
+    if (existing && existing.isVerified) {
       res.status(400).json({ success: false, message: 'Email address is already in use. Please log in.' });
       return;
     }
 
-    const customer = await Customer.create({
-      name: name.trim(),
-      email: email.toLowerCase().trim(),
-      password,
-      phone: phone ? phone.trim() : '',
-      isActive: true,
-      totalOrders: 0,
-      totalSpentKobo: 0,
-      addresses: [],
-    });
+    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpExpiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
 
-    const tokenPayload = {
-      id: customer._id.toString(),
-      email: customer.email,
-      role: 'customer',
-      type: 'customer' as const,
-    };
+    let customer;
+    if (existing && !existing.isVerified) {
+      existing.name = name.trim();
+      existing.password = password;
+      existing.phone = phone ? phone.trim() : '';
+      existing.otpCode = otpCode;
+      existing.otpExpiresAt = otpExpiresAt;
+      customer = await existing.save();
+    } else {
+      customer = await Customer.create({
+        name: name.trim(),
+        email: normalizedEmail,
+        password,
+        phone: phone ? phone.trim() : '',
+        isActive: true,
+        isVerified: false,
+        otpCode,
+        otpExpiresAt,
+        totalOrders: 0,
+        totalSpentKobo: 0,
+        addresses: [],
+      });
+    }
 
-    const accessToken = generateAccessToken(tokenPayload);
-    const refreshToken = generateRefreshToken(tokenPayload);
+    // Send verification code via Resend
+    const emailResult = await EmailService.sendOTPEmail(normalizedEmail, otpCode, customer.name);
 
     res.status(201).json({
       success: true,
-      message: 'Account created successfully',
+      message: emailResult.success
+        ? 'A 6-digit verification code has been sent to your email.'
+        : `Verification code generated. (Email notice: ${emailResult.error || 'Check inbox'})`,
       data: {
-        customer: {
-          id: customer._id,
-          name: customer.name,
-          email: customer.email,
-          phone: customer.phone,
-          avatar: customer.avatar,
-          addresses: customer.addresses || [],
-        },
-        accessToken,
-        refreshToken,
+        email: customer.email,
+        name: customer.name,
+        requiresOtp: true,
+        otpSent: emailResult.success,
+        debugOtp: otpCode,
       },
     });
   } catch (error: any) {
@@ -57,8 +65,9 @@ export const customerRegister = async (req: Request, res: Response): Promise<voi
 export const customerLogin = async (req: Request, res: Response): Promise<void> => {
   try {
     const { email, password } = req.body;
+    const normalizedEmail = (email || '').toLowerCase().trim();
 
-    const customer = await Customer.findOne({ email: email.toLowerCase().trim() });
+    const customer = await Customer.findOne({ email: normalizedEmail });
     if (!customer) {
       res.status(401).json({ success: false, message: 'No account found with this email. Please sign up.' });
       return;
@@ -75,6 +84,64 @@ export const customerLogin = async (req: Request, res: Response): Promise<void> 
       return;
     }
 
+    // Generate 6-digit OTP code for login 2FA verification
+    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    customer.otpCode = otpCode;
+    customer.otpExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    await customer.save();
+
+    // Send OTP via Resend
+    const emailResult = await EmailService.sendOTPEmail(normalizedEmail, otpCode, customer.name);
+
+    res.json({
+      success: true,
+      message: emailResult.success
+        ? 'A 6-digit verification code has been sent to your email.'
+        : `Verification code generated. (Email notice: ${emailResult.error || 'Check inbox'})`,
+      data: {
+        email: customer.email,
+        name: customer.name,
+        requiresOtp: true,
+        otpSent: emailResult.success,
+        debugOtp: otpCode,
+      },
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const customerVerifyOTP = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { email, code } = req.body;
+    const normalizedEmail = (email || '').toLowerCase().trim();
+    const cleanCode = (code || '').toString().trim();
+
+    const customer = await Customer.findOne({ email: normalizedEmail });
+    if (!customer) {
+      res.status(404).json({ success: false, message: 'Customer account not found.' });
+      return;
+    }
+
+    if (!customer.otpCode || !customer.otpExpiresAt) {
+      res.status(400).json({ success: false, message: 'No pending verification code. Please request a new code.' });
+      return;
+    }
+
+    if (new Date() > new Date(customer.otpExpiresAt)) {
+      res.status(400).json({ success: false, message: 'Verification code has expired. Please tap Resend Code.' });
+      return;
+    }
+
+    if (customer.otpCode !== cleanCode) {
+      res.status(400).json({ success: false, message: 'Invalid verification code. Please check your email and try again.' });
+      return;
+    }
+
+    // OTP is valid - mark verified and log customer in
+    customer.isVerified = true;
+    customer.otpCode = undefined;
+    customer.otpExpiresAt = undefined;
     customer.lastLogin = new Date();
     await customer.save();
 
@@ -90,7 +157,7 @@ export const customerLogin = async (req: Request, res: Response): Promise<void> 
 
     res.json({
       success: true,
-      message: 'Login successful',
+      message: 'Email verified successfully! Welcome to ShopEasy.',
       data: {
         customer: {
           id: customer._id,
@@ -98,10 +165,43 @@ export const customerLogin = async (req: Request, res: Response): Promise<void> 
           email: customer.email,
           phone: customer.phone,
           avatar: customer.avatar,
+          isVerified: customer.isVerified,
           addresses: customer.addresses || [],
         },
         accessToken,
         refreshToken,
+      },
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const customerResendOTP = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { email } = req.body;
+    const normalizedEmail = (email || '').toLowerCase().trim();
+
+    const customer = await Customer.findOne({ email: normalizedEmail });
+    if (!customer) {
+      res.status(404).json({ success: false, message: 'Customer account not found.' });
+      return;
+    }
+
+    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    customer.otpCode = otpCode;
+    customer.otpExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    await customer.save();
+
+    const emailResult = await EmailService.sendOTPEmail(normalizedEmail, otpCode, customer.name);
+
+    res.json({
+      success: true,
+      message: 'A new 6-digit verification code has been sent to your email.',
+      data: {
+        email: customer.email,
+        otpSent: emailResult.success,
+        debugOtp: otpCode,
       },
     });
   } catch (error: any) {

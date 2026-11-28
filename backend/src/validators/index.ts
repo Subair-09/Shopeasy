@@ -24,6 +24,19 @@ export const CustomerLoginSchema = z.object({
   }),
 });
 
+export const CustomerVerifyOTPSchema = z.object({
+  body: z.object({
+    email: z.string().email('Invalid email address'),
+    code: z.string().min(4, 'Verification code must be at least 4 digits'),
+  }),
+});
+
+export const CustomerResendOTPSchema = z.object({
+  body: z.object({
+    email: z.string().email('Invalid email address'),
+  }),
+});
+
 export const ProductCreateSchema = z.object({
   body: z.object({
     name: z.string().min(2, 'Product name is required'),

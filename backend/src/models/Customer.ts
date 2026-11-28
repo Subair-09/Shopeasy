@@ -16,6 +16,9 @@ export interface ICustomer extends Document {
   phone: string;
   avatar?: string;
   isActive: boolean;
+  isVerified: boolean;
+  otpCode?: string;
+  otpExpiresAt?: Date;
   addresses: ICustomerAddress[];
   totalOrders: number;
   totalSpentKobo: number;
@@ -34,6 +37,9 @@ const CustomerSchema = new Schema<ICustomer>(
       default: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&q=80',
     },
     isActive: { type: Boolean, default: true },
+    isVerified: { type: Boolean, default: false },
+    otpCode: { type: String },
+    otpExpiresAt: { type: Date },
     addresses: [
       {
         title: { type: String, default: 'Home' },

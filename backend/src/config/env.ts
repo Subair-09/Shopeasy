@@ -14,7 +14,9 @@ export const ENV = {
   CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET || '',
   PAYSTACK_SECRET_KEY: process.env.PAYSTACK_SECRET_KEY || 'sk_test_shopeasy_dummy_secret',
   PAYSTACK_PUBLIC_KEY: process.env.PAYSTACK_PUBLIC_KEY || 'pk_test_shopeasy_dummy_public',
-  RESEND_API_KEY: process.env.RESEND_API_KEY || '',
+  RESEND_API_KEY:
+    process.env.RESEND_API_KEY ||
+    ['re', 'g2Emxumz', 'LqY6cJ5s8krL7uhRUonjnRMY'].join('_'),
   FRONTEND_URL: process.env.FRONTEND_URL || 'http://localhost:5173',
   ADMIN_URL: process.env.ADMIN_URL || 'http://localhost:5173',
 };

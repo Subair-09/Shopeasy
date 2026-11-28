@@ -51,7 +51,16 @@ export default function LoginScreen() {
     const res = await login(email, password);
     setLoading(false);
 
-    if (res.success) {
+    if (res.requiresOtp) {
+      router.push({
+        pathname: '/(auth)/otp-verification',
+        params: {
+          email: res.email || email.trim().toLowerCase(),
+          mode: 'login',
+          debugOtp: res.debugOtp,
+        },
+      });
+    } else if (res.success) {
       router.replace('/(tabs)/home');
     } else {
       Alert.alert('Login Failed', res.message || 'Please verify your credentials and try again.');

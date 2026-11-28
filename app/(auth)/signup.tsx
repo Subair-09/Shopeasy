@@ -74,7 +74,17 @@ export default function SignupScreen() {
     const res = await register(fullName, email, phone, password);
     setLoading(false);
 
-    if (res.success) {
+    if (res.requiresOtp) {
+      router.push({
+        pathname: '/(auth)/otp-verification',
+        params: {
+          email: res.email || email.trim().toLowerCase(),
+          name: fullName.trim(),
+          mode: 'signup',
+          debugOtp: res.debugOtp,
+        },
+      });
+    } else if (res.success) {
       Alert.alert(
         'Account Created Successfully!',
         `Welcome to ShopEasy, ${fullName.trim()}! Your customer account is active.`,

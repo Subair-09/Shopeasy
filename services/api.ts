@@ -314,6 +314,30 @@ export const registerCustomerAPI = async (
   return json?.data;
 };
 
+export const verifyCustomerOtpAPI = async (email: string, code: string): Promise<any> => {
+  const json = await request('/customer/auth/verify-otp', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: email.trim().toLowerCase(),
+      code: code.trim(),
+    }),
+  });
+  if (json?.data?.accessToken) {
+    await setStoredToken(json.data.accessToken);
+  }
+  return json?.data;
+};
+
+export const resendCustomerOtpAPI = async (email: string): Promise<any> => {
+  const json = await request('/customer/auth/resend-otp', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: email.trim().toLowerCase(),
+    }),
+  });
+  return json?.data;
+};
+
 export const fetchCustomerProfileAPI = async (): Promise<any> => {
   const json = await request('/customer/auth/profile');
   return json?.data?.customer || null;

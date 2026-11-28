@@ -2,6 +2,8 @@ import { Router } from 'express';
 import {
   customerRegister,
   customerLogin,
+  customerVerifyOTP,
+  customerResendOTP,
   customerGetProfile,
   customerUpdateProfile,
   customerAddAddress,
@@ -39,7 +41,12 @@ import {
   customerGetSupportTickets,
 } from '../controllers/customerExtras';
 import { validate } from '../middleware/validate';
-import { CustomerRegisterSchema, CustomerLoginSchema } from '../validators';
+import {
+  CustomerRegisterSchema,
+  CustomerLoginSchema,
+  CustomerVerifyOTPSchema,
+  CustomerResendOTPSchema,
+} from '../validators';
 
 const router = Router();
 
@@ -55,6 +62,8 @@ router.post('/promotions/validate', customerValidatePromoCode);
 // ==================== Customer Auth Routes ====================
 router.post('/auth/register', validate(CustomerRegisterSchema), customerRegister);
 router.post('/auth/login', validate(CustomerLoginSchema), customerLogin);
+router.post('/auth/verify-otp', validate(CustomerVerifyOTPSchema), customerVerifyOTP);
+router.post('/auth/resend-otp', validate(CustomerResendOTPSchema), customerResendOTP);
 
 // ==================== Protected Customer Routes ====================
 router.use(authenticateCustomer);

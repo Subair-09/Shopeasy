@@ -4,6 +4,8 @@ import { UserProfile } from '../types';
 import {
   loginCustomerAPI,
   registerCustomerAPI,
+  verifyCustomerOtpAPI,
+  resendCustomerOtpAPI,
   clearStoredToken,
   fetchCustomerProfileAPI,
   updateCustomerProfileAPI,
@@ -13,6 +15,9 @@ import {
 export interface AuthResult {
   success: boolean;
   message?: string;
+  requiresOtp?: boolean;
+  email?: string;
+  debugOtp?: string;
 }
 
 interface AuthContextType {
@@ -22,6 +27,8 @@ interface AuthContextType {
   hasCompletedOnboarding: boolean;
   login: (email: string, password: string) => Promise<AuthResult>;
   register: (name: string, email: string, phone: string, password: string) => Promise<AuthResult>;
+  verifyOtp: (email: string, code: string) => Promise<AuthResult>;
+  resendOtp: (email: string) => Promise<{ success: boolean; message?: string; debugOtp?: string }>;
   logout: () => Promise<void>;
   updateProfile: (updatedData: Partial<UserProfile>) => Promise<void>;
   addAddress: (addr: { title: string; street: string; city: string; state: string; isDefault?: boolean }) => Promise<void>;
@@ -112,6 +119,17 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       }
 
       const liveData = await loginCustomerAPI(email.trim().toLowerCase(), password);
+
+      if (liveData?.requiresOtp) {
+        return {
+          success: true,
+          requiresOtp: true,
+          email: liveData.email || email.trim().toLowerCase(),
+          message: liveData.message || 'Verification code sent to your email.',
+          debugOtp: liveData.debugOtp,
+        };
+      }
+
       if (liveData?.customer) {
         const cust = liveData.customer;
         const addresses = (cust.addresses || cust.addressList || []).map((a: any, idx: number) => ({
@@ -158,6 +176,17 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       }
 
       const liveData = await registerCustomerAPI(name, email, phone, password);
+
+      if (liveData?.requiresOtp) {
+        return {
+          success: true,
+          requiresOtp: true,
+          email: liveData.email || email.trim().toLowerCase(),
+          message: liveData.message || 'Verification code sent to your email.',
+          debugOtp: liveData.debugOtp,
+        };
+      }
+
       if (liveData?.customer) {
         const cust = liveData.customer;
         const newUser: UserProfile = {
@@ -179,6 +208,63 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       return { success: false, message: err?.message || 'Unable to create account. Please check your details and try again.' };
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const verifyOtp = async (email: string, code: string): Promise<AuthResult> => {
+    setIsLoading(true);
+    try {
+      if (!email?.trim() || !code?.trim()) {
+        return { success: false, message: 'Please enter the 6-digit verification code.' };
+      }
+
+      const liveData = await verifyCustomerOtpAPI(email.trim().toLowerCase(), code.trim());
+      if (liveData?.customer) {
+        const cust = liveData.customer;
+        const addresses = (cust.addresses || cust.addressList || []).map((a: any, idx: number) => ({
+          id: a._id || `addr-${idx}`,
+          title: a.title || 'Address',
+          street: a.street || a.addressLine1 || '',
+          city: a.city || '',
+          state: a.state || '',
+          isDefault: Boolean(a.isDefault),
+        }));
+
+        const verifiedUser: UserProfile = {
+          id: cust._id || cust.id,
+          name: cust.name || email.split('@')[0],
+          email: cust.email || email,
+          phone: cust.phone || '',
+          avatar: cust.avatar || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&q=80',
+          isPremium: Boolean(cust.isVip),
+          addresses,
+        };
+        await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(verifiedUser));
+        setUser(verifiedUser);
+        setIsAuthenticated(true);
+        return { success: true, message: 'Verification successful!' };
+      }
+      return { success: false, message: 'Verification failed. Please check your code.' };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Invalid or expired verification code.' };
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const resendOtp = async (email: string): Promise<{ success: boolean; message?: string; debugOtp?: string }> => {
+    try {
+      const res = await resendCustomerOtpAPI(email.trim().toLowerCase());
+      return {
+        success: true,
+        message: 'A new 6-digit verification code has been sent to your email.',
+        debugOtp: res?.debugOtp,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        message: err?.message || 'Failed to resend code. Please try again.',
+      };
     }
   };
 
@@ -251,6 +337,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         hasCompletedOnboarding,
         login,
         register,
+        verifyOtp,
+        resendOtp,
         logout,
         updateProfile,
         addAddress,
