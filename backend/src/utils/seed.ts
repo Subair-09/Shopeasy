@@ -249,84 +249,17 @@ const seedDatabase = async () => {
     const insertedProducts = await Product.insertMany(mappedProducts);
     console.log(`[Seed] Seeded ${insertedProducts.length} products.`);
 
-    // 5. Customers
-    await Customer.deleteMany({});
-    const customersData = [
-      {
-        name: 'Nurudeen Adewale',
-        email: 'nurudeen@example.com',
-        phone: '+234 801 234 5678',
-        password: 'Password@123',
-        avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80',
-        totalOrders: 8,
-        totalSpentKobo: 15600000, // ₦156,000
-        isActive: true,
-      },
-      {
-        name: 'Chioma Okafor',
-        email: 'chioma@example.com',
-        phone: '+234 803 987 6543',
-        password: 'Password@123',
-        avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
-        totalOrders: 6,
-        totalSpentKobo: 9800000, // ₦98,000
-        isActive: true,
-      },
-      {
-        name: 'Emeka Johnson',
-        email: 'emeka@example.com',
-        phone: '+234 806 111 2233',
-        password: 'Password@123',
-        avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=200&auto=format&fit=crop&q=80',
-        totalOrders: 5,
-        totalSpentKobo: 7200000, // ₦72,000
-        isActive: true,
-      },
-      {
-        name: 'Blessing Adewale',
-        email: 'blessing@example.com',
-        phone: '+234 807 444 5566',
-        password: 'Password@123',
-        avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=200&auto=format&fit=crop&q=80',
-        totalOrders: 4,
-        totalSpentKobo: 6500000, // ₦65,000
-        isActive: true,
-      },
-      {
-        name: 'Tunde Adebayo',
-        email: 'tunde@example.com',
-        phone: '+234 809 777 8899',
-        password: 'Password@123',
-        avatar: 'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?w=200&auto=format&fit=crop&q=80',
-        totalOrders: 3,
-        totalSpentKobo: 4800000, // ₦48,000
-        isActive: false,
-      },
-      {
-        name: 'Ngozi James',
-        email: 'ngozi@example.com',
-        phone: '+234 802 333 4455',
-        password: 'Password@123',
-        avatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=200&auto=format&fit=crop&q=80',
-        totalOrders: 7,
-        totalSpentKobo: 12000000, // ₦120,000
-        isActive: true,
-      },
-    ];
-
-    const insertedCustomers = [];
-    for (const c of customersData) {
-      const cust = await Customer.create(c);
-      insertedCustomers.push(cust);
-    }
-    console.log(`[Seed] Seeded ${insertedCustomers.length} customers with secure hashed passwords.`);
+    // 5. Customers - preserve actual registered customers in database
+    const existingCustomers = await Customer.find({});
+    const fallbackCustId = existingCustomers.length > 0 ? existingCustomers[0]._id : undefined;
+    console.log(`[Seed] Preserved ${existingCustomers.length} registered customers in database.`);
 
     // 6. Orders
     await Order.deleteMany({});
     const ordersData = [
       {
         orderNumber: 'SE250726001',
-        customer: insertedCustomers[1]._id, // Chioma
+        customer: existingCustomers[0]?._id || fallbackCustId,
         items: [
           {
             product: insertedProducts[0]._id,
@@ -371,7 +304,7 @@ const seedDatabase = async () => {
       },
       {
         orderNumber: 'SE250726002',
-        customer: insertedCustomers[2]._id, // Emeka
+        customer: existingCustomers[1]?._id || fallbackCustId,
         items: [
           {
             product: insertedProducts[2]._id,
@@ -405,7 +338,7 @@ const seedDatabase = async () => {
       },
       {
         orderNumber: 'SE250724003',
-        customer: insertedCustomers[3]._id, // Blessing
+        customer: existingCustomers[2]?._id || fallbackCustId,
         items: [
           {
             product: insertedProducts[1]._id,
@@ -449,7 +382,7 @@ const seedDatabase = async () => {
       },
       {
         orderNumber: 'SE250723004',
-        customer: insertedCustomers[4]._id, // Tunde
+        customer: existingCustomers[3]?._id || fallbackCustId,
         items: [
           {
             product: insertedProducts[3]._id,
@@ -482,7 +415,7 @@ const seedDatabase = async () => {
       },
       {
         orderNumber: 'SE250722005',
-        customer: insertedCustomers[5]._id, // Ngozi
+        customer: existingCustomers[4]?._id || fallbackCustId,
         items: [
           {
             product: insertedProducts[5]._id,

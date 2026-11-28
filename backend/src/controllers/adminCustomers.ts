@@ -8,14 +8,14 @@ export const adminGetCustomers = async (req: Request, res: Response): Promise<vo
   try {
     const {
       page = '1',
-      limit = '10',
+      limit = '100',
       search = '',
       status = 'All Customers',
       sortBy = 'Latest',
     } = req.query;
 
     const pageNum = parseInt(page as string, 10) || 1;
-    const limitNum = parseInt(limit as string, 10) || 10;
+    const limitNum = parseInt(limit as string, 10) || 100;
     const query: any = {};
 
     if (search) {
