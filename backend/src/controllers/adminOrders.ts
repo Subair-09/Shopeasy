@@ -122,6 +122,22 @@ export const adminUpdateOrderStatus = async (req: any, res: Response): Promise<v
     }
 
     const previousStatus = order.orderStatus;
+    const isPaystackOrder = (order.paymentMethod || '').toLowerCase().includes('paystack');
+
+    // Security: prevent fulfilling an unpaid Paystack order or forging paymentStatus = 'Paid'
+    if (
+      isPaystackOrder &&
+      order.paymentStatus !== 'Paid' &&
+      ['Confirmed', 'Processing', 'Shipped', 'Delivered'].includes(status)
+    ) {
+      res.status(400).json({
+        success: false,
+        message:
+          'Cannot mark an unpaid Paystack order as Processing, Shipped, or Delivered. Payment must be verified via Paystack first.',
+      });
+      return;
+    }
+
     order.orderStatus = status;
 
     if (trackingNumber) {
@@ -130,7 +146,10 @@ export const adminUpdateOrderStatus = async (req: any, res: Response): Promise<v
 
     if (status === 'Delivered') {
       order.deliveredAt = new Date();
-      order.paymentStatus = 'Paid';
+      // Only Cash on Delivery / Direct Bank Transfer can be marked Paid upon manual delivery
+      if (!isPaystackOrder && order.paymentStatus !== 'Paid') {
+        order.paymentStatus = 'Paid';
+      }
     } else if (status === 'Cancelled') {
       order.cancelledAt = new Date();
       order.cancelReason = note || 'Cancelled by store administrator';

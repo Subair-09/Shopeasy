@@ -44,6 +44,10 @@ import {
   uploadMultiple,
   deleteImage,
 } from '../controllers/uploadController';
+import {
+  adminGetPayments,
+  adminRefundPayment,
+} from '../controllers/paymentController';
 import { uploadSingleImage, uploadMultipleImages } from '../middleware/upload';
 import { authenticateAdmin, requireRoles } from '../middleware/auth';
 import { validate } from '../middleware/validate';
@@ -84,6 +88,10 @@ router.delete('/categories/:id', requireRoles(['Super Admin', 'Store Admin']), a
 router.get('/orders', adminGetOrders);
 router.get('/orders/:id', adminGetOrderById);
 router.patch('/orders/:id/status', requireRoles(['Super Admin', 'Store Admin', 'Order Manager']), validate(OrderStatusUpdateSchema), adminUpdateOrderStatus);
+
+// Payments & Refunds Management (strictly Super Admin & Store Admin)
+router.get('/payments', requireRoles(['Super Admin', 'Store Admin']), adminGetPayments);
+router.post('/payments/:reference/refund', requireRoles(['Super Admin', 'Store Admin']), adminRefundPayment);
 
 // Customers Management
 router.get('/customers', adminGetCustomers);

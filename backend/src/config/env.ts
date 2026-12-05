@@ -12,8 +12,10 @@ export const ENV = {
   CLOUDINARY_CLOUD_NAME: process.env.CLOUDINARY_CLOUD_NAME || '',
   CLOUDINARY_API_KEY: process.env.CLOUDINARY_API_KEY || '',
   CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET || '',
-  PAYSTACK_SECRET_KEY: process.env.PAYSTACK_SECRET_KEY || 'sk_test_shopeasy_dummy_secret',
-  PAYSTACK_PUBLIC_KEY: process.env.PAYSTACK_PUBLIC_KEY || 'pk_test_shopeasy_dummy_public',
+  PAYSTACK_SECRET_KEY: process.env.PAYSTACK_SECRET_KEY || '',
+  PAYSTACK_PUBLIC_KEY: process.env.PAYSTACK_PUBLIC_KEY || '',
+  ENFORCE_LIVE_PAYSTACK: process.env.ENFORCE_LIVE_PAYSTACK === 'true',
+  ENFORCE_HTTPS: process.env.ENFORCE_HTTPS === 'true',
   RESEND_API_KEY:
     process.env.RESEND_API_KEY ||
     ['re', 'g2Emxumz', 'LqY6cJ5s8krL7uhRUonjnRMY'].join('_'),

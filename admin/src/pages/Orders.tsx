@@ -46,6 +46,7 @@ export const Orders: React.FC = () => {
   const [search, setSearch] = useState('');
   const [selectedOrder, setSelectedOrder] = useState<any | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [refunding, setRefunding] = useState(false);
 
   useEffect(() => {
     fetchOrders();
@@ -88,6 +89,31 @@ export const Orders: React.FC = () => {
       setSelectedOrder({ ...selectedOrder, orderStatus: newStatus });
     } catch (e: any) {
       alert(e.response?.data?.message || 'Failed to update order status');
+    }
+  };
+
+  const handleRefundOrder = async () => {
+    if (!selectedOrder?.paymentReference) return;
+    const reason = prompt('Enter reason for refunding this Paystack payment:', 'Customer requested refund');
+    if (!reason) return;
+
+    setRefunding(true);
+    try {
+      const res = await apiClient.post(
+        `/payments/${encodeURIComponent(selectedOrder.paymentReference)}/refund`,
+        { reason }
+      );
+      alert(res.data?.message || 'Refund processed successfully via Paystack.');
+      await fetchOrders();
+      setSelectedOrder({
+        ...selectedOrder,
+        paymentStatus: 'Refunded',
+        orderStatus: 'Refunded',
+      });
+    } catch (e: any) {
+      alert(e.response?.data?.message || 'Refund failed.');
+    } finally {
+      setRefunding(false);
     }
   };
 
@@ -481,6 +507,24 @@ export const Orders: React.FC = () => {
                   <span className="font-semibold text-[#15152D]">Payment:</span>{' '}
                   {selectedOrder.paymentMethod || '—'} ({selectedOrder.paymentStatus || 'Pending'})
                 </p>
+                {selectedOrder.paymentReference && (
+                  <p className="text-[#77778D] mt-0.5">
+                    <span className="font-semibold text-[#15152D]">Paystack Ref:</span>{' '}
+                    <span className="font-mono text-[#5135ED]">{selectedOrder.paymentReference}</span>
+                  </p>
+                )}
+                {selectedOrder.paymentStatus === 'Paid' &&
+                  selectedOrder.paymentReference &&
+                  (selectedOrder.paymentMethod || '').toLowerCase().includes('paystack') && (
+                    <button
+                      type="button"
+                      onClick={handleRefundOrder}
+                      disabled={refunding}
+                      className="mt-2.5 bg-[#FEECEE] hover:bg-[#E94B59] text-[#E94B59] hover:text-white font-bold text-[11px] px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50"
+                    >
+                      {refunding ? 'Processing Refund...' : 'Issue Paystack Refund'}
+                    </button>
+                  )}
               </div>
 
               {/* Items List */}

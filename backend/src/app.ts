@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
 import { checkDBHealth } from './config/db';
+import { sanitizePaymentError } from './services/paystack';
 import adminRoutes from './routes/adminRoutes';
 import customerRoutes from './routes/customerRoutes';
 import paymentRoutes from './routes/paymentRoutes';
@@ -109,14 +110,16 @@ app.use((req: Request, res: Response) => {
   });
 });
 
-// Global Error Handler
+// Global Error Handler (never leaks secrets or production stack traces)
 app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
-  console.error('[ShopEasy API Error]:', err);
+  const safeMessage = sanitizePaymentError(err.message || 'Internal Server Error');
+  console.error('[ShopEasy API Error]:', safeMessage);
   const statusCode = err.statusCode || 500;
   res.status(statusCode).json({
     success: false,
-    message: err.message || 'Internal Server Error',
-    ...(process.env.NODE_ENV === 'development' ? { stack: err.stack } : {}),
+    message: statusCode >= 500 && process.env.NODE_ENV === 'production'
+      ? 'An unexpected server error occurred. Please try again later.'
+      : safeMessage,
   });
 });
 
