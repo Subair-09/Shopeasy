@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   View,
   Text,
@@ -8,7 +8,7 @@ import {
   Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Colors from '../../constants/colors';
 import { useCart } from '../../context/CartContext';
@@ -18,6 +18,9 @@ import { OrderSummary } from '../../components/OrderSummary';
 import { EmptyCart } from '../../components/EmptyCart';
 import { CustomButton } from '../../components/CustomButton';
 import { Toast } from '../../components/Toast';
+import { Promotion } from '../../types';
+import { fetchPromotionsFromAPI } from '../../services/api';
+import { formatNaira } from '../../utils/currency';
 
 export default function CartScreen() {
   const router = useRouter();
@@ -38,12 +41,22 @@ export default function CartScreen() {
   } = useCart();
 
   const [inputCode, setInputCode] = useState<string>('');
+  const [availablePromotions, setAvailablePromotions] = useState<Promotion[]>([]);
   const [toastVisible, setToastVisible] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string>('');
   const [toastType, setToastType] = useState<'success' | 'error' | 'info'>('success');
 
-  const handleApplyPromo = async () => {
-    const res = await applyPromoCode(inputCode);
+  useFocusEffect(
+    useCallback(() => {
+      fetchPromotionsFromAPI().then((promos) => {
+        setAvailablePromotions(promos);
+      });
+    }, [])
+  );
+
+  const handleApplyPromo = async (overrideCode?: string) => {
+    const codeToApply = typeof overrideCode === 'string' ? overrideCode : inputCode;
+    const res = await applyPromoCode(codeToApply);
     setToastMessage(res.message);
     setToastType(res.success ? 'success' : 'error');
     setToastVisible(true);
@@ -130,11 +143,44 @@ export default function CartScreen() {
           <PromoCodeInput
             value={inputCode}
             onChangeText={setInputCode}
-            onApply={handleApplyPromo}
+            onApply={() => handleApplyPromo()}
             appliedPromo={appliedPromo}
             onRemovePromo={removePromoCode}
             placeholder="Enter promo code"
           />
+
+          {/* Live Admin Promotions quick-apply chips */}
+          {!appliedPromo && availablePromotions.length > 0 && (
+            <View style={styles.availablePromosContainer}>
+              <Text style={styles.availablePromosLabel}>Available Promotions</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.availablePromosList}
+              >
+                {availablePromotions.map((promo) => {
+                  const badge = promo.discountPercentage
+                    ? `${promo.discountPercentage}% OFF`
+                    : promo.fixedDiscountNaira
+                    ? `${formatNaira(promo.fixedDiscountNaira)} OFF`
+                    : 'OFFER';
+                  return (
+                    <TouchableOpacity
+                      key={promo.id}
+                      activeOpacity={0.75}
+                      onPress={() => handleApplyPromo(promo.code)}
+                      style={styles.promoChip}
+                    >
+                      <Ionicons name="pricetag" size={13} color={Colors.primary} />
+                      <Text style={styles.promoChipCode}>{promo.code}</Text>
+                      <View style={styles.promoChipDivider} />
+                      <Text style={styles.promoChipBadge}>{badge}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          )}
 
           {/* Dynamic Order Summary */}
           <OrderSummary
@@ -198,6 +244,49 @@ const styles = StyleSheet.create({
   },
   itemsSection: {
     marginBottom: 8,
+  },
+  availablePromosContainer: {
+    marginTop: -2,
+    marginBottom: 14,
+  },
+  availablePromosLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.secondaryText,
+    marginBottom: 8,
+    marginLeft: 2,
+  },
+  availablePromosList: {
+    gap: 8,
+    paddingRight: 8,
+  },
+  promoChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.lightPurple,
+    borderWidth: 1,
+    borderColor: Colors.primary,
+    borderStyle: 'dashed',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    gap: 6,
+  },
+  promoChipCode: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: Colors.primary,
+    letterSpacing: 0.4,
+  },
+  promoChipDivider: {
+    width: 1,
+    height: 12,
+    backgroundColor: 'rgba(81, 53, 237, 0.25)',
+  },
+  promoChipBadge: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.primaryText,
   },
   checkoutBtn: {
     marginTop: 10,

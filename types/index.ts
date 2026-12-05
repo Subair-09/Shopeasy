@@ -91,3 +91,17 @@ export interface AppNotification {
   isRead: boolean;
   type: 'order' | 'promo' | 'system' | 'payment';
 }
+
+export interface Promotion {
+  id: string;
+  code: string;
+  description?: string;
+  discountPercentage?: number;
+  fixedDiscountNaira?: number;
+  minOrderValueNaira?: number;
+  maxDiscountNaira?: number;
+  usageLimit?: number;
+  usageCount: number;
+  isActive: boolean;
+  expiresAt?: string;
+}

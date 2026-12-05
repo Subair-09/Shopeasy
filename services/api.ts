@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Product, Category, Order } from '../types';
+import { Product, Category, Order, Promotion } from '../types';
 
 // Live Vercel Backend URL
 export const PRODUCTION_API_URL =
@@ -242,12 +242,42 @@ export const fetchStoreSettingsFromAPI = async (): Promise<{
   }
 };
 
-export const fetchPromotionsFromAPI = async (): Promise<any[] | null> => {
+export const fetchPromotionsFromAPI = async (): Promise<Promotion[]> => {
   try {
     const json = await request('/customer/promotions');
-    return json?.data?.promotions || null;
-  } catch (e) {
-    return null;
+    const rawPromotions = json?.data?.promotions;
+    if (!Array.isArray(rawPromotions)) {
+      return [];
+    }
+    return rawPromotions
+      .filter((p: any) => p && p.code && p.isActive !== false)
+      .map((p: any): Promotion => ({
+        id: p._id || p.id || p.code,
+        code: String(p.code).toUpperCase(),
+        description: p.description || undefined,
+        discountPercentage:
+          typeof p.discountPercentage === 'number' && p.discountPercentage > 0
+            ? p.discountPercentage
+            : undefined,
+        fixedDiscountNaira:
+          typeof p.fixedDiscountKobo === 'number' && p.fixedDiscountKobo > 0
+            ? Math.round(p.fixedDiscountKobo / 100)
+            : undefined,
+        minOrderValueNaira:
+          typeof p.minOrderValueKobo === 'number' && p.minOrderValueKobo > 0
+            ? Math.round(p.minOrderValueKobo / 100)
+            : undefined,
+        maxDiscountNaira:
+          typeof p.maxDiscountKobo === 'number' && p.maxDiscountKobo > 0
+            ? Math.round(p.maxDiscountKobo / 100)
+            : undefined,
+        usageLimit: typeof p.usageLimit === 'number' && p.usageLimit > 0 ? p.usageLimit : undefined,
+        usageCount: typeof p.usageCount === 'number' ? p.usageCount : 0,
+        isActive: Boolean(p.isActive),
+        expiresAt: p.expiresAt || undefined,
+      }));
+  } catch {
+    return [];
   }
 };
 

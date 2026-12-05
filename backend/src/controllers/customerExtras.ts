@@ -50,10 +50,20 @@ export const customerGetSettings = async (_req: Request, res: Response): Promise
 // 2. Get Active Promotions / Campaigns
 export const customerGetPromotions = async (_req: Request, res: Response): Promise<void> => {
   try {
-    const promotions = await Promotion.find({
+    const now = new Date();
+    const rawPromotions = await Promotion.find({
       isActive: true,
-      $or: [{ expiresAt: { $exists: false } }, { expiresAt: { $gt: new Date() } }],
+      $or: [
+        { expiresAt: { $exists: false } },
+        { expiresAt: null },
+        { expiresAt: { $gt: now } },
+      ],
     }).sort({ createdAt: -1 });
+
+    // Exclude promotions whose usage limit has been exhausted
+    const promotions = rawPromotions.filter(
+      (promo) => !promo.usageLimit || (promo.usageCount || 0) < promo.usageLimit
+    );
 
     res.json({
       success: true,
@@ -85,6 +95,11 @@ export const customerValidatePromoCode = async (req: Request, res: Response): Pr
 
     if (promo.expiresAt && promo.expiresAt < new Date()) {
       res.status(400).json({ success: false, message: 'This promo code has expired' });
+      return;
+    }
+
+    if (promo.usageLimit && (promo.usageCount || 0) >= promo.usageLimit) {
+      res.status(400).json({ success: false, message: 'This promo code has reached its redemption limit' });
       return;
     }
 

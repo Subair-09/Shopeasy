@@ -43,7 +43,7 @@ interface PendingPaystackSession {
 export default function CheckoutScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const { cart, subtotal, discountAmount, clearCart } = useCart();
+  const { cart, subtotal, discountAmount, appliedPromo, clearCart } = useCart();
   const { placeOrder, refreshOrders } = useOrders();
 
   const [selectedAddressIndex] = useState<number>(0);
@@ -237,6 +237,7 @@ export default function CheckoutScreen() {
         deliveryAddress: `${activeAddress.street}, ${activeAddress.city}, ${activeAddress.state}`,
         deliveryMethod,
         paymentMethod: paymentLabel,
+        promoCode: appliedPromo || undefined,
         customerName: user.name,
         customerPhone: user.phone,
         city: activeAddress.city,

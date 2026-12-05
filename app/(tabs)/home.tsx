@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -6,11 +6,10 @@ import {
   ScrollView,
   TouchableOpacity,
   Modal,
-  FlatList,
   RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Colors from '../../constants/colors';
 import { SearchBar } from '../../components/SearchBar';
@@ -18,12 +17,16 @@ import { PromoBanner } from '../../components/PromoBanner';
 import { CategoryCard } from '../../components/CategoryCard';
 import { ProductCard } from '../../components/ProductCard';
 import { SectionHeader } from '../../components/SectionHeader';
-import { CATEGORIES } from '../../constants/categories';
-import { PRODUCTS } from '../../constants/products';
-import { Category, Product } from '../../types';
+import { Toast } from '../../components/Toast';
+import { Category, Product, Promotion } from '../../types';
 import { useNotifications } from '../../context/NotificationsContext';
 import { useAuth } from '../../context/AuthContext';
-import { fetchProductsFromAPI, fetchCategoriesFromAPI } from '../../services/api';
+import { useCart } from '../../context/CartContext';
+import {
+  fetchProductsFromAPI,
+  fetchCategoriesFromAPI,
+  fetchPromotionsFromAPI,
+} from '../../services/api';
 
 const LOCATIONS = ['Lagos', 'Abuja', 'Port Harcourt', 'Ibadan', 'Enugu', 'Kano'];
 
@@ -31,6 +34,7 @@ export default function HomeScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const { unreadCount } = useNotifications();
+  const { cart, applyPromoCode } = useCart();
 
   const [selectedLocation, setSelectedLocation] = useState<string>('Lagos');
   const [locationModalVisible, setLocationModalVisible] = useState<boolean>(false);
@@ -40,27 +44,49 @@ export default function HomeScreen() {
   const [loading, setLoading] = useState<boolean>(true);
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [promotions, setPromotions] = useState<Promotion[]>([]);
+  const [toastVisible, setToastVisible] = useState<boolean>(false);
+  const [toastMessage, setToastMessage] = useState<string>('');
+  const [toastType, setToastType] = useState<'success' | 'error' | 'info'>('info');
 
-  useEffect(() => {
-    loadHomeData();
-  }, []);
-
-  const loadHomeData = async () => {
+  const loadHomeData = useCallback(async () => {
     try {
-      const [apiProducts, apiCategories] = await Promise.all([
+      const [apiProducts, apiCategories, apiPromotions] = await Promise.all([
         fetchProductsFromAPI(),
         fetchCategoriesFromAPI(),
+        fetchPromotionsFromAPI(),
       ]);
       if (apiProducts) setProducts(apiProducts);
       if (apiCategories) setCategories(apiCategories);
+      setPromotions(apiPromotions);
     } catch {}
     setLoading(false);
-  };
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadHomeData();
+    }, [loadHomeData])
+  );
 
   const onRefresh = async () => {
     setRefreshing(true);
     await loadHomeData();
     setRefreshing(false);
+  };
+
+  const handleApplyBannerPromo = async (promo: Promotion) => {
+    if (cart.length === 0) {
+      setToastMessage(`Use code ${promo.code} in cart once you add items!`);
+      setToastType('info');
+      setToastVisible(true);
+      return;
+    }
+
+    const res = await applyPromoCode(promo.code);
+    setToastMessage(res.message);
+    setToastType(res.success ? 'success' : 'error');
+    setToastVisible(true);
   };
 
   const handleCategoryPress = (category: Category) => {
@@ -134,6 +160,13 @@ export default function HomeScreen() {
         </TouchableOpacity>
       </View>
 
+      <Toast
+        visible={toastVisible}
+        message={toastMessage}
+        type={toastType}
+        onHide={() => setToastVisible(false)}
+      />
+
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
@@ -156,8 +189,14 @@ export default function HomeScreen() {
           />
         </View>
 
-        {/* Promotional Banner */}
-        <PromoBanner onPressShopNow={() => router.push('/products')} />
+        {/* Live Admin Promotions Banner (rendered only when active promotions exist) */}
+        {promotions.length > 0 && (
+          <PromoBanner
+            promotions={promotions}
+            onPressShopNow={() => router.push('/products')}
+            onPressApplyCode={handleApplyBannerPromo}
+          />
+        )}
 
         {/* Categories Section */}
         <View style={styles.categoriesSection}>
