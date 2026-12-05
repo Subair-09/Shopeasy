@@ -27,8 +27,8 @@ export class PaystackService {
   private static baseURL = 'https://api.paystack.co';
 
   /**
-   * Resolves the active Paystack keys from environment variables or MongoDB StoreSettings.
-   * Environment variables take precedence when set to a real Paystack key.
+   * Resolves the active Paystack keys from MongoDB StoreSettings (Admin Dashboard)
+   * or falls back to backend environment variables.
    */
   static async getActiveKeys(): Promise<{
     secretKey: string;
@@ -36,17 +36,24 @@ export class PaystackService {
     configured: boolean;
     mode: 'live' | 'test' | 'unconfigured';
   }> {
-    let secretKey = !isPlaceholderKey(ENV.PAYSTACK_SECRET_KEY) ? ENV.PAYSTACK_SECRET_KEY.trim() : '';
-    let publicKey = !isPlaceholderKey(ENV.PAYSTACK_PUBLIC_KEY) ? ENV.PAYSTACK_PUBLIC_KEY.trim() : '';
+    let secretKey = '';
+    let publicKey = '';
 
-    if (!secretKey || !publicKey) {
-      const settings = await StoreSettings.findOne().select('paystackSecretKey paystackPublicKey');
-      if (!secretKey && settings?.paystackSecretKey && !isPlaceholderKey(settings.paystackSecretKey)) {
-        secretKey = settings.paystackSecretKey.trim();
-      }
-      if (!publicKey && settings?.paystackPublicKey && !isPlaceholderKey(settings.paystackPublicKey)) {
-        publicKey = settings.paystackPublicKey.trim();
-      }
+    // 1. Prefer keys explicitly saved in Admin Dashboard → Settings → Paystack Gateway
+    const settings = await StoreSettings.findOne().select('paystackSecretKey paystackPublicKey');
+    if (settings?.paystackSecretKey && !isPlaceholderKey(settings.paystackSecretKey)) {
+      secretKey = settings.paystackSecretKey.trim();
+    }
+    if (settings?.paystackPublicKey && !isPlaceholderKey(settings.paystackPublicKey)) {
+      publicKey = settings.paystackPublicKey.trim();
+    }
+
+    // 2. Fallback to environment variables if not set in Admin Settings
+    if (!secretKey && !isPlaceholderKey(ENV.PAYSTACK_SECRET_KEY)) {
+      secretKey = ENV.PAYSTACK_SECRET_KEY.trim();
+    }
+    if (!publicKey && !isPlaceholderKey(ENV.PAYSTACK_PUBLIC_KEY)) {
+      publicKey = ENV.PAYSTACK_PUBLIC_KEY.trim();
     }
 
     const configured = Boolean(secretKey && (secretKey.startsWith('sk_test_') || secretKey.startsWith('sk_live_')));

@@ -5,6 +5,11 @@ import { AuditLog } from '../models/AuditLog';
 import { recordAuditLog } from '../utils/audit';
 import { PaystackService } from '../services/paystack';
 
+const maskSecretKey = (key?: string): string => {
+  if (!key || key.length < 12) return '';
+  return `${key.slice(0, 8)}••••••••${key.slice(-4)}`;
+};
+
 export const adminGetSettings = async (_req: Request, res: Response): Promise<void> => {
   try {
     let settings = await StoreSettings.findOne();
@@ -28,8 +33,9 @@ export const adminGetSettings = async (_req: Request, res: Response): Promise<vo
 
     const paystack = await PaystackService.getActiveKeys();
     const settingsObj: any = settings.toObject();
-    // Never leak raw secret key to admin client — return masked indicator & status
-    settingsObj.paystackSecretKey = paystack.configured ? '••••••••••••••••••••••••••••••••' : '';
+    // Never expose raw secret key — return masked preview & live status
+    settingsObj.paystackSecretKey = '';
+    settingsObj.paystackSecretKeyMasked = paystack.configured ? maskSecretKey(paystack.secretKey) : '';
     settingsObj.paystackPublicKey = paystack.publicKey || settingsObj.paystackPublicKey || '';
     settingsObj.paystackConfigured = paystack.configured;
     settingsObj.paystackMode = paystack.mode;
@@ -42,14 +48,62 @@ export const adminGetSettings = async (_req: Request, res: Response): Promise<vo
 
 export const adminUpdateSettings = async (req: any, res: Response): Promise<void> => {
   try {
-    const payload = { ...req.body };
+    const payload: Record<string, any> = {};
 
-    // Do not overwrite saved secret key with masked dots
-    if (
-      typeof payload.paystackSecretKey === 'string' &&
-      (payload.paystackSecretKey.includes('••••') || payload.paystackSecretKey.trim() === '')
-    ) {
-      delete payload.paystackSecretKey;
+    const allowedFields = [
+      'storeName',
+      'tagline',
+      'storeLogo',
+      'description',
+      'contactEmail',
+      'contactPhone',
+      'supportEmail',
+      'supportPhone',
+      'storeAddress',
+      'currency',
+      'currencySymbol',
+      'deliveryFeeKobo',
+      'standardShippingFeeKobo',
+      'freeDeliveryThresholdKobo',
+      'freeShippingThresholdKobo',
+      'taxPercentage',
+      'codEnabled',
+      'isOpen',
+      'paystackEnabled',
+    ];
+
+    for (const field of allowedFields) {
+      if (req.body[field] !== undefined) {
+        payload[field] = req.body[field];
+      }
+    }
+
+    // Validate & handle Paystack Public Key
+    if (req.body.paystackPublicKey !== undefined) {
+      const pub = String(req.body.paystackPublicKey).trim();
+      if (pub && !pub.startsWith('pk_test_') && !pub.startsWith('pk_live_')) {
+        res.status(400).json({
+          success: false,
+          message: 'Invalid Paystack Public Key. It must start with pk_test_ or pk_live_.',
+        });
+        return;
+      }
+      payload.paystackPublicKey = pub;
+    }
+
+    // Validate & handle Paystack Secret Key (only update when a real new key is submitted)
+    if (req.body.paystackSecretKey !== undefined) {
+      const sec = String(req.body.paystackSecretKey).trim();
+      if (sec && !sec.includes('••••')) {
+        if (!sec.startsWith('sk_test_') && !sec.startsWith('sk_live_')) {
+          res.status(400).json({
+            success: false,
+            message: 'Invalid Paystack Secret Key. It must start with sk_test_ or sk_live_.',
+          });
+          return;
+        }
+        payload.paystackSecretKey = sec;
+      }
     }
 
     // Keep legacy & canonical shipping fields synchronized
@@ -66,26 +120,30 @@ export const adminUpdateSettings = async (req: any, res: Response): Promise<void
       payload.contactPhone = payload.supportPhone;
     }
 
-    let settings = await StoreSettings.findOne();
-    if (!settings) {
-      settings = new StoreSettings(payload);
+    const existing = await StoreSettings.findOne();
+    let settings;
+    if (!existing) {
+      settings = await StoreSettings.create(payload);
     } else {
-      Object.assign(settings, payload);
+      settings = await StoreSettings.findByIdAndUpdate(
+        existing._id,
+        { $set: payload },
+        { new: true, runValidators: true }
+      );
     }
-
-    await settings.save();
 
     await recordAuditLog({
       adminId: req.admin?._id,
       adminEmail: req.admin?.email,
       action: 'Update Store Settings',
       targetResource: 'StoreSettings',
-      description: 'Updated store configuration and payment settings',
+      description: 'Updated store configuration and Paystack payment settings',
     });
 
     const paystack = await PaystackService.getActiveKeys();
-    const settingsObj: any = settings.toObject();
-    settingsObj.paystackSecretKey = paystack.configured ? '••••••••••••••••••••••••••••••••' : '';
+    const settingsObj: any = settings ? settings.toObject() : {};
+    settingsObj.paystackSecretKey = '';
+    settingsObj.paystackSecretKeyMasked = paystack.configured ? maskSecretKey(paystack.secretKey) : '';
     settingsObj.paystackPublicKey = paystack.publicKey || settingsObj.paystackPublicKey || '';
     settingsObj.paystackConfigured = paystack.configured;
     settingsObj.paystackMode = paystack.mode;
