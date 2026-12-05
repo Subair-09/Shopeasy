@@ -12,13 +12,18 @@ export const ENV = {
   CLOUDINARY_CLOUD_NAME: process.env.CLOUDINARY_CLOUD_NAME || '',
   CLOUDINARY_API_KEY: process.env.CLOUDINARY_API_KEY || '',
   CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET || '',
+  // Paystack (configure in Vercel Environment Variables for production isolation)
   PAYSTACK_SECRET_KEY: process.env.PAYSTACK_SECRET_KEY || '',
   PAYSTACK_PUBLIC_KEY: process.env.PAYSTACK_PUBLIC_KEY || '',
   ENFORCE_LIVE_PAYSTACK: process.env.ENFORCE_LIVE_PAYSTACK === 'true',
+  ENFORCE_ENV_ONLY_PAYSTACK: process.env.ENFORCE_ENV_ONLY_PAYSTACK === 'true',
   ENFORCE_HTTPS: process.env.ENFORCE_HTTPS === 'true',
-  RESEND_API_KEY:
-    process.env.RESEND_API_KEY ||
-    ['re', 'g2Emxumz', 'LqY6cJ5s8krL7uhRUonjnRMY'].join('_'),
+  PAYMENT_ENCRYPTION_KEY: process.env.PAYMENT_ENCRYPTION_KEY || '',
+  // Upstash Redis REST API (optional; falls back automatically to MongoDB Atlas distributed locks/rate-limits)
+  UPSTASH_REDIS_REST_URL: process.env.UPSTASH_REDIS_REST_URL || '',
+  UPSTASH_REDIS_REST_TOKEN: process.env.UPSTASH_REDIS_REST_TOKEN || '',
+  // Resend Transactional Email (strictly via environment variable — no hardcoded fallback)
+  RESEND_API_KEY: process.env.RESEND_API_KEY || '',
   EMAIL_FROM: process.env.EMAIL_FROM || 'Medicare <noreply@medicare.name.ng>',
   FRONTEND_URL: process.env.FRONTEND_URL || 'http://localhost:5173',
   ADMIN_URL: process.env.ADMIN_URL || 'http://localhost:5173',

@@ -13,6 +13,10 @@ import {
 import { EmailService } from '../services/email';
 import { recordAuditLog } from '../utils/audit';
 import { ENV } from '../config/env';
+import {
+  acquireDistributedLock,
+  releaseDistributedLock,
+} from '../middleware/rateLimit';
 
 const SUPPORTED_WEBHOOK_EVENTS = new Set([
   'charge.success',
@@ -20,9 +24,6 @@ const SUPPORTED_WEBHOOK_EVENTS = new Set([
   'refund.processed',
   'charge.dispute.create',
 ]);
-
-// In-process concurrency guard to prevent simultaneous duplicate Paystack initializations for the same order
-const inFlightOrderInitializations = new Set<string>();
 
 /**
  * Checks if a callback redirect URL belongs to our strict app/origin allowlist.
@@ -430,17 +431,17 @@ export const initializeOrderPayment = async (req: any, res: Response): Promise<v
       return;
     }
 
-    // Atomic in-flight lock prevents simultaneous duplicate initialization requests
-    lockOrderKey = order._id.toString();
-    if (inFlightOrderInitializations.has(lockOrderKey)) {
-      lockOrderKey = null;
+    // Cross-instance distributed atomic lock (Upstash Redis or MongoDB Atlas unique index + TTL)
+    const candidateLockKey = `pay_init:${order._id.toString()}`;
+    const lockAcquired = await acquireDistributedLock(candidateLockKey, 15);
+    if (!lockAcquired) {
       res.status(429).json({
         success: false,
         message: 'A payment session for this order is currently being initialized. Please wait.',
       });
       return;
     }
-    inFlightOrderInitializations.add(lockOrderKey);
+    lockOrderKey = candidateLockKey;
 
     // Safeguard against duplicate successful payments in DB
     const existingSuccess = await Payment.findOne({ orderId: order._id, status: 'Success' });
@@ -526,7 +527,7 @@ export const initializeOrderPayment = async (req: any, res: Response): Promise<v
     res.status(400).json({ success: false, message: sanitizePaymentError(error.message) });
   } finally {
     if (lockOrderKey) {
-      inFlightOrderInitializations.delete(lockOrderKey);
+      await releaseDistributedLock(lockOrderKey);
     }
   }
 };

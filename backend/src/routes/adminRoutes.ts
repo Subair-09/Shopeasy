@@ -35,6 +35,7 @@ import { adminGetDashboardData } from '../controllers/adminDashboard';
 import {
   adminGetSettings,
   adminUpdateSettings,
+  adminClearPaystackDbKey,
   adminGetPromotions,
   adminCreatePromotion,
   adminGetAuditLogs,
@@ -50,10 +51,18 @@ import {
 } from '../controllers/paymentController';
 import { uploadSingleImage, uploadMultipleImages } from '../middleware/upload';
 import { authenticateAdmin, requireRoles } from '../middleware/auth';
+import { createDistributedRateLimiter } from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
 import { AdminLoginSchema, ProductCreateSchema, CategoryCreateSchema, OrderStatusUpdateSchema } from '../validators';
 
 const router = Router();
+
+const refundRateLimiter = createDistributedRateLimiter({
+  prefix: 'admin_refund',
+  windowSeconds: 60,
+  maxRequests: 5,
+  message: 'Too many refund requests. Please wait a minute before retrying.',
+});
 
 // ==================== Public Admin Auth Routes ====================
 router.post('/auth/login', validate(AdminLoginSchema), adminLogin);
@@ -91,7 +100,7 @@ router.patch('/orders/:id/status', requireRoles(['Super Admin', 'Store Admin', '
 
 // Payments & Refunds Management (strictly Super Admin & Store Admin)
 router.get('/payments', requireRoles(['Super Admin', 'Store Admin']), adminGetPayments);
-router.post('/payments/:reference/refund', requireRoles(['Super Admin', 'Store Admin']), adminRefundPayment);
+router.post('/payments/:reference/refund', requireRoles(['Super Admin', 'Store Admin']), refundRateLimiter, adminRefundPayment);
 
 // Customers Management
 router.get('/customers', adminGetCustomers);
@@ -102,6 +111,7 @@ router.patch('/customers/:id/status', requireRoles(['Super Admin', 'Store Admin'
 // Settings, Promotions & Audit
 router.get('/settings', adminGetSettings);
 router.put('/settings', requireRoles(['Super Admin', 'Store Admin']), adminUpdateSettings);
+router.delete('/settings/paystack-db-key', requireRoles(['Super Admin']), adminClearPaystackDbKey);
 router.get('/promotions', adminGetPromotions);
 router.post('/promotions', requireRoles(['Super Admin', 'Store Admin']), adminCreatePromotion);
 router.get('/audit-logs', requireRoles(['Super Admin']), adminGetAuditLogs);

@@ -4,8 +4,11 @@ import { ENV } from '../config/env';
 export class EmailService {
   static async sendEmail(to: string, subject: string, html: string): Promise<{ success: boolean; error?: string }> {
     if (!ENV.RESEND_API_KEY || ENV.RESEND_API_KEY.includes('dummy')) {
-      console.log(`[Email Mock Service] To: ${to} | Subject: "${subject}"`);
-      return { success: true };
+      console.warn('[Email Service] RESEND_API_KEY is not configured in environment variables.');
+      return {
+        success: false,
+        error: 'Email service is not configured. Please set RESEND_API_KEY in backend environment variables.',
+      };
     }
 
     try {

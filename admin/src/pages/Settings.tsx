@@ -46,7 +46,11 @@ export const Settings: React.FC = () => {
     paystackEnabled: true,
     paystackConfigured: false,
     paystackMode: 'unconfigured' as 'live' | 'test' | 'unconfigured',
+    paystackKeySource: 'none' as 'env' | 'database' | 'none',
+    hasDbSecretKey: false,
+    enforceEnvOnlyPaystack: false,
   });
+  const [clearingDbKey, setClearingDbKey] = useState(false);
 
   const loadSettings = async () => {
     setLoading(true);
@@ -72,6 +76,9 @@ export const Settings: React.FC = () => {
         paystackEnabled: s.paystackEnabled !== false,
         paystackConfigured: Boolean(s.paystackConfigured),
         paystackMode: s.paystackMode || 'unconfigured',
+        paystackKeySource: s.paystackKeySource || 'none',
+        hasDbSecretKey: Boolean(s.hasDbSecretKey),
+        enforceEnvOnlyPaystack: Boolean(s.enforceEnvOnlyPaystack),
       }));
     } catch (err: any) {
       setErrorMsg(err.response?.data?.message || 'Unable to load settings from backend.');
@@ -88,6 +95,39 @@ export const Settings: React.FC = () => {
     navigator.clipboard?.writeText(paymentSettings.webhookUrl).catch(() => {});
     setCopiedWebhook(true);
     setTimeout(() => setCopiedWebhook(false), 2000);
+  };
+
+  const handleClearDbSecretKey = async () => {
+    if (
+      !confirm(
+        'Remove Paystack Secret Key from MongoDB? Recommended after setting PAYSTACK_SECRET_KEY in Vercel Environment Variables.'
+      )
+    ) {
+      return;
+    }
+    setClearingDbKey(true);
+    setErrorMsg('');
+    setSavedMessage('');
+    try {
+      const res = await apiClient.delete('/settings/paystack-db-key');
+      if (res.data?.success && res.data?.data) {
+        const d = res.data.data;
+        setPaymentSettings((prev) => ({
+          ...prev,
+          secretKey: '',
+          secretKeyMasked: d.paystackSecretKeyMasked || '',
+          paystackConfigured: Boolean(d.paystackConfigured),
+          paystackMode: d.paystackMode || 'unconfigured',
+          paystackKeySource: d.paystackKeySource || 'none',
+          hasDbSecretKey: false,
+        }));
+        setSavedMessage(res.data.message || 'Database Paystack Secret Key cleared.');
+      }
+    } catch (err: any) {
+      setErrorMsg(err.response?.data?.message || 'Failed to clear Paystack Secret Key from database.');
+    } finally {
+      setClearingDbKey(false);
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -148,6 +188,9 @@ export const Settings: React.FC = () => {
           secretKeyMasked: updated.paystackSecretKeyMasked || '',
           paystackConfigured: Boolean(updated.paystackConfigured),
           paystackMode: updated.paystackMode || 'unconfigured',
+          paystackKeySource: updated.paystackKeySource || 'none',
+          hasDbSecretKey: Boolean(updated.hasDbSecretKey),
+          enforceEnvOnlyPaystack: Boolean(updated.enforceEnvOnlyPaystack),
         }));
         setShowSecretKey(false);
         setSavedMessage(
@@ -325,8 +368,31 @@ export const Settings: React.FC = () => {
                 </div>
 
                 <p className="text-[#77778D] font-medium">
-                  Enter your Paystack API keys from Paystack Dashboard (Settings → API Keys & Webhooks). Keys saved here are stored in MongoDB and used immediately by the mobile app checkout.
+                  For maximum production isolation, store <code className="bg-[#F7F7FC] px-1 rounded">PAYSTACK_SECRET_KEY</code> in Vercel Environment Variables (takes priority). Keys saved below are encrypted at rest with AES-256-GCM.
                 </p>
+
+                <div className="p-3 rounded-xl bg-[#F7F7FC] border border-[#E8E7F0] flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-[11px]">
+                    <span className="text-[#77778D]">Active Key Source: </span>
+                    <strong className="text-[#15152D]">
+                      {paymentSettings.paystackKeySource === 'env'
+                        ? 'Vercel Environment Variables (Isolated)'
+                        : paymentSettings.paystackKeySource === 'database'
+                        ? 'MongoDB Atlas (AES-256-GCM Encrypted)'
+                        : 'None Configured'}
+                    </strong>
+                  </div>
+                  {paymentSettings.hasDbSecretKey && (
+                    <button
+                      type="button"
+                      onClick={handleClearDbSecretKey}
+                      disabled={clearingDbKey}
+                      className="text-[11px] font-bold text-[#E94B59] bg-[#FEECEE] hover:bg-[#E94B59] hover:text-white px-2.5 py-1 rounded-lg transition-colors disabled:opacity-50"
+                    >
+                      {clearingDbKey ? 'Clearing...' : 'Clear Secret Key from DB'}
+                    </button>
+                  )}
+                </div>
 
                 <div>
                   <label className="block text-[#15152D] mb-1">Paystack Public Key</label>

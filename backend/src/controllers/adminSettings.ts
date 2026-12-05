@@ -4,6 +4,8 @@ import { Promotion } from '../models/Promotion';
 import { AuditLog } from '../models/AuditLog';
 import { recordAuditLog } from '../utils/audit';
 import { PaystackService } from '../services/paystack';
+import { encryptSecret } from '../utils/crypto';
+import { ENV } from '../config/env';
 
 const maskSecretKey = (key?: string): string => {
   if (!key || key.length < 12) return '';
@@ -39,6 +41,9 @@ export const adminGetSettings = async (_req: Request, res: Response): Promise<vo
     settingsObj.paystackPublicKey = paystack.publicKey || settingsObj.paystackPublicKey || '';
     settingsObj.paystackConfigured = paystack.configured;
     settingsObj.paystackMode = paystack.mode;
+    settingsObj.paystackKeySource = paystack.source;
+    settingsObj.hasDbSecretKey = paystack.hasDbSecretKey;
+    settingsObj.enforceEnvOnlyPaystack = ENV.ENFORCE_ENV_ONLY_PAYSTACK;
 
     res.json({ success: true, data: { settings: settingsObj } });
   } catch (error: any) {
@@ -91,10 +96,18 @@ export const adminUpdateSettings = async (req: any, res: Response): Promise<void
       payload.paystackPublicKey = pub;
     }
 
-    // Validate & handle Paystack Secret Key (only update when a real new key is submitted)
+    // Validate & handle Paystack Secret Key (encrypt with AES-256-GCM before storing in MongoDB)
     if (req.body.paystackSecretKey !== undefined) {
       const sec = String(req.body.paystackSecretKey).trim();
       if (sec && !sec.includes('••••')) {
+        if (ENV.ENFORCE_ENV_ONLY_PAYSTACK) {
+          res.status(400).json({
+            success: false,
+            message:
+              'Database Paystack key storage is disabled in production (ENFORCE_ENV_ONLY_PAYSTACK=true). Set PAYSTACK_SECRET_KEY in Vercel Environment Variables.',
+          });
+          return;
+        }
         if (!sec.startsWith('sk_test_') && !sec.startsWith('sk_live_')) {
           res.status(400).json({
             success: false,
@@ -102,7 +115,7 @@ export const adminUpdateSettings = async (req: any, res: Response): Promise<void
           });
           return;
         }
-        payload.paystackSecretKey = sec;
+        payload.paystackSecretKey = encryptSecret(sec);
       }
     }
 
@@ -147,11 +160,50 @@ export const adminUpdateSettings = async (req: any, res: Response): Promise<void
     settingsObj.paystackPublicKey = paystack.publicKey || settingsObj.paystackPublicKey || '';
     settingsObj.paystackConfigured = paystack.configured;
     settingsObj.paystackMode = paystack.mode;
+    settingsObj.paystackKeySource = paystack.source;
+    settingsObj.hasDbSecretKey = paystack.hasDbSecretKey;
+    settingsObj.enforceEnvOnlyPaystack = ENV.ENFORCE_ENV_ONLY_PAYSTACK;
 
     res.json({
       success: true,
       message: 'Store settings updated successfully',
       data: { settings: settingsObj },
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * DELETE /api/v1/admin/settings/paystack-db-key
+ * Clears paystackSecretKey from MongoDB StoreSettings so secrets live exclusively in host env vars.
+ */
+export const adminClearPaystackDbKey = async (req: any, res: Response): Promise<void> => {
+  try {
+    await StoreSettings.updateMany({}, { $set: { paystackSecretKey: '' } });
+
+    await recordAuditLog({
+      adminId: req.admin?._id,
+      adminEmail: req.admin?.email || 'admin',
+      action: 'Clear DB Paystack Secret Key',
+      targetResource: 'StoreSettings',
+      description: 'Cleared Paystack Secret Key from MongoDB for environment-only isolation',
+    });
+
+    const paystack = await PaystackService.getActiveKeys();
+    res.json({
+      success: true,
+      message:
+        paystack.source === 'env'
+          ? 'Paystack Secret Key removed from MongoDB. Now using Vercel Environment Variables exclusively.'
+          : 'Paystack Secret Key removed from MongoDB. Set PAYSTACK_SECRET_KEY in Vercel Environment Variables to activate checkout.',
+      data: {
+        paystackConfigured: paystack.configured,
+        paystackMode: paystack.mode,
+        paystackKeySource: paystack.source,
+        hasDbSecretKey: false,
+        paystackSecretKeyMasked: paystack.configured ? maskSecretKey(paystack.secretKey) : '',
+      },
     });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });

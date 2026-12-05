@@ -2,6 +2,7 @@ import axios from 'axios';
 import crypto from 'crypto';
 import { ENV } from '../config/env';
 import { StoreSettings } from '../models/StoreSettings';
+import { decryptSecret } from '../utils/crypto';
 
 export interface InitializePaymentParams {
   email: string;
@@ -67,7 +68,9 @@ export class PaystackService {
   private static baseURL = 'https://api.paystack.co';
 
   /**
-   * Resolves active Paystack keys from MongoDB StoreSettings or environment variables.
+   * Resolves active Paystack keys with strict Environment-Variable-First priority:
+   *  1. Backend Environment Variables (PAYSTACK_SECRET_KEY / PAYSTACK_PUBLIC_KEY) — Recommended for production
+   *  2. Encrypted MongoDB StoreSettings fallback (disabled when ENFORCE_ENV_ONLY_PAYSTACK=true)
    * Enforces live-only keys when ENFORCE_LIVE_PAYSTACK=true.
    */
   static async getActiveKeys(): Promise<{
@@ -75,25 +78,33 @@ export class PaystackService {
     publicKey: string;
     configured: boolean;
     mode: 'live' | 'test' | 'unconfigured';
+    source: 'env' | 'database' | 'none';
+    hasDbSecretKey: boolean;
   }> {
     let secretKey = '';
     let publicKey = '';
+    let source: 'env' | 'database' | 'none' = 'none';
 
-    // 1. Check MongoDB StoreSettings (Admin Dashboard)
     const settings = await StoreSettings.findOne().select('paystackSecretKey paystackPublicKey');
-    if (settings?.paystackSecretKey && !isPlaceholderKey(settings.paystackSecretKey)) {
-      secretKey = settings.paystackSecretKey.trim();
+    const rawDbSecret = settings?.paystackSecretKey ? decryptSecret(settings.paystackSecretKey).trim() : '';
+    const hasDbSecretKey = Boolean(rawDbSecret && !isPlaceholderKey(rawDbSecret));
+
+    // 1. Prioritize Vercel / host Environment Variables for maximum production isolation
+    if (!isPlaceholderKey(ENV.PAYSTACK_SECRET_KEY)) {
+      secretKey = ENV.PAYSTACK_SECRET_KEY.trim();
+      source = 'env';
     }
-    if (settings?.paystackPublicKey && !isPlaceholderKey(settings.paystackPublicKey)) {
-      publicKey = settings.paystackPublicKey.trim();
+    if (!isPlaceholderKey(ENV.PAYSTACK_PUBLIC_KEY)) {
+      publicKey = ENV.PAYSTACK_PUBLIC_KEY.trim();
     }
 
-    // 2. Fallback to environment variables
-    if (!secretKey && !isPlaceholderKey(ENV.PAYSTACK_SECRET_KEY)) {
-      secretKey = ENV.PAYSTACK_SECRET_KEY.trim();
+    // 2. Fallback to encrypted MongoDB StoreSettings unless ENFORCE_ENV_ONLY_PAYSTACK=true
+    if (!secretKey && !ENV.ENFORCE_ENV_ONLY_PAYSTACK && hasDbSecretKey) {
+      secretKey = rawDbSecret;
+      source = 'database';
     }
-    if (!publicKey && !isPlaceholderKey(ENV.PAYSTACK_PUBLIC_KEY)) {
-      publicKey = ENV.PAYSTACK_PUBLIC_KEY.trim();
+    if (!publicKey && settings?.paystackPublicKey && !isPlaceholderKey(settings.paystackPublicKey)) {
+      publicKey = settings.paystackPublicKey.trim();
     }
 
     const validFormat = Boolean(
@@ -101,7 +112,14 @@ export class PaystackService {
     );
 
     if (validFormat && ENV.ENFORCE_LIVE_PAYSTACK && !secretKey.startsWith('sk_live_')) {
-      return { secretKey: '', publicKey: '', configured: false, mode: 'unconfigured' };
+      return {
+        secretKey: '',
+        publicKey: '',
+        configured: false,
+        mode: 'unconfigured',
+        source: 'none',
+        hasDbSecretKey,
+      };
     }
 
     const mode: 'live' | 'test' | 'unconfigured' = !validFormat
@@ -110,7 +128,14 @@ export class PaystackService {
       ? 'live'
       : 'test';
 
-    return { secretKey, publicKey, configured: validFormat, mode };
+    return {
+      secretKey,
+      publicKey,
+      configured: validFormat,
+      mode,
+      source: validFormat ? source : 'none',
+      hasDbSecretKey,
+    };
   }
 
   static generateSecureReference(orderRef: string): string {
