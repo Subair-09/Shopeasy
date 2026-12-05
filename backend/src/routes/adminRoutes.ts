@@ -38,6 +38,8 @@ import {
   adminClearPaystackDbKey,
   adminGetPromotions,
   adminCreatePromotion,
+  adminTogglePromotionStatus,
+  adminDeletePromotion,
   adminGetAuditLogs,
 } from '../controllers/adminSettings';
 import {
@@ -114,6 +116,8 @@ router.put('/settings', requireRoles(['Super Admin', 'Store Admin']), adminUpdat
 router.delete('/settings/paystack-db-key', requireRoles(['Super Admin']), adminClearPaystackDbKey);
 router.get('/promotions', adminGetPromotions);
 router.post('/promotions', requireRoles(['Super Admin', 'Store Admin']), adminCreatePromotion);
+router.patch('/promotions/:id/toggle', requireRoles(['Super Admin', 'Store Admin']), adminTogglePromotionStatus);
+router.delete('/promotions/:id', requireRoles(['Super Admin', 'Store Admin']), adminDeletePromotion);
 router.get('/audit-logs', requireRoles(['Super Admin']), adminGetAuditLogs);
 
 // Cloudinary Image Upload

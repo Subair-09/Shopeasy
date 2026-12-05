@@ -1,65 +1,186 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Megaphone,
   Percent,
   Users,
   ShoppingCart,
   Plus,
-  Calendar,
-  Eye,
-  MoreHorizontal,
-  Edit2,
   Trash2,
   Tag,
   Gift,
-  Mail,
-  ArrowUpRight,
-  Sparkles,
+  X,
+  RefreshCw,
+  CheckCircle,
+  PauseCircle,
+  Loader2,
 } from 'lucide-react';
-import {
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-} from 'recharts';
 import { Sparkline } from '../components/Sparkline';
+import { apiClient } from '../services/api';
+
+interface PromotionRecord {
+  _id: string;
+  code: string;
+  description?: string;
+  discountPercentage?: number;
+  fixedDiscountKobo?: number;
+  minOrderValueKobo?: number;
+  maxDiscountKobo?: number;
+  usageLimit?: number;
+  usageCount: number;
+  isActive: boolean;
+  expiresAt?: string;
+  createdAt?: string;
+}
+
+interface MarketingMetrics {
+  totalPromotions: number;
+  activePromotions: number;
+  totalRedemptions: number;
+  marketingSalesNaira: number;
+  promoOrdersCount: number;
+}
+
+const EMPTY_METRICS: MarketingMetrics = {
+  totalPromotions: 0,
+  activePromotions: 0,
+  totalRedemptions: 0,
+  marketingSalesNaira: 0,
+  promoOrdersCount: 0,
+};
 
 export const Marketing: React.FC = () => {
-  const [activeTab, setActiveTab] = useState('Campaigns');
+  const [activeTab, setActiveTab] = useState<'All' | 'Active' | 'Inactive'>('All');
+  const [promotions, setPromotions] = useState<PromotionRecord[]>([]);
+  const [metrics, setMetrics] = useState<MarketingMetrics>(EMPTY_METRICS);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [modalOpen, setModalOpen] = useState<boolean>(false);
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [formError, setFormError] = useState<string>('');
+  const [formData, setFormData] = useState({
+    code: '',
+    description: '',
+    discountType: 'percentage' as 'percentage' | 'fixed',
+    discountValue: '',
+    minOrderValueNaira: '',
+    usageLimit: '',
+    expiresAt: '',
+  });
 
-  const performanceData = [
-    { date: 'Oct 1', reach: 6000, sales: 4200 },
-    { date: 'Oct 8', reach: 9500, sales: 6800 },
-    { date: 'Oct 15', reach: 8000, sales: 5900 },
-    { date: 'Oct 22', reach: 13800, sales: 9400 },
-    { date: 'Oct 30', reach: 12500, sales: 8800 },
-  ];
+  useEffect(() => {
+    fetchPromotions();
+  }, []);
 
-  const promotions = [
-    {
-      code: 'SHOP10',
-      discount: '10% Off',
-      minOrder: '₦10,000',
-      validUntil: 'Nov 30, 2026',
-      status: 'Active',
-    },
-    {
-      code: 'FREESHIP',
-      discount: 'Free Shipping',
-      minOrder: '₦0',
-      validUntil: 'Nov 30, 2026',
-      status: 'Active',
-    },
-    {
-      code: 'WELCOME5',
-      discount: '5% Off',
-      minOrder: '₦5,000',
-      validUntil: 'Dec 31, 2026',
-      status: 'Inactive',
-    },
-  ];
+  const fetchPromotions = async () => {
+    setLoading(true);
+    try {
+      const res = await apiClient.get('/promotions');
+      if (res.data?.success && res.data?.data) {
+        setPromotions(res.data.data.promotions || []);
+        if (res.data.data.metrics) {
+          setMetrics(res.data.data.metrics);
+        } else {
+          setMetrics(EMPTY_METRICS);
+        }
+      } else {
+        setPromotions([]);
+        setMetrics(EMPTY_METRICS);
+      }
+    } catch {
+      setPromotions([]);
+      setMetrics(EMPTY_METRICS);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCreatePromotion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError('');
+
+    const code = formData.code.trim().toUpperCase();
+    const val = Number(formData.discountValue);
+
+    if (!code) {
+      setFormError('Promo code is required.');
+      return;
+    }
+    if (!Number.isFinite(val) || val <= 0) {
+      setFormError('Discount value must be greater than 0.');
+      return;
+    }
+    if (formData.discountType === 'percentage' && val > 100) {
+      setFormError('Percentage discount cannot exceed 100%.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await apiClient.post('/promotions', {
+        code,
+        description: formData.description.trim(),
+        discountType: formData.discountType,
+        discountValue: val,
+        minOrderValueNaira: formData.minOrderValueNaira ? Number(formData.minOrderValueNaira) : 0,
+        usageLimit: formData.usageLimit ? Number(formData.usageLimit) : undefined,
+        expiresAt: formData.expiresAt || undefined,
+      });
+      setModalOpen(false);
+      setFormData({
+        code: '',
+        description: '',
+        discountType: 'percentage',
+        discountValue: '',
+        minOrderValueNaira: '',
+        usageLimit: '',
+        expiresAt: '',
+      });
+      await fetchPromotions();
+    } catch (err: any) {
+      setFormError(err.response?.data?.message || 'Failed to create promotion.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleToggleStatus = async (id: string) => {
+    try {
+      await apiClient.patch(`/promotions/${id}/toggle`);
+      await fetchPromotions();
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to update promotion status.');
+    }
+  };
+
+  const handleDelete = async (id: string, code: string) => {
+    if (!confirm(`Delete promotion code "${code}"?`)) return;
+    try {
+      await apiClient.delete(`/promotions/${id}`);
+      await fetchPromotions();
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to delete promotion.');
+    }
+  };
+
+  const formatDiscount = (promo: PromotionRecord) => {
+    if (promo.discountPercentage) return `${promo.discountPercentage}% Off`;
+    if (promo.fixedDiscountKobo) return `₦${Math.round(promo.fixedDiscountKobo / 100).toLocaleString()} Off`;
+    return '—';
+  };
+
+  const formatExpiry = (dateStr?: string) => {
+    if (!dateStr) return 'No expiry';
+    const d = new Date(dateStr);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  };
+
+  const filteredPromotions = promotions.filter((p) => {
+    if (activeTab === 'Active') return p.isActive;
+    if (activeTab === 'Inactive') return !p.isActive;
+    return true;
+  });
+
+  const activePromosList = promotions.filter((p) => p.isActive);
 
   return (
     <div className="space-y-6">
@@ -68,47 +189,31 @@ export const Marketing: React.FC = () => {
         <div>
           <h1 className="text-2xl font-extrabold text-[#15152D] tracking-tight">Marketing</h1>
           <p className="text-xs text-[#77778D] font-medium mt-0.5">
-            Create campaigns, manage promotions and grow your business.
+            Real promotions and discount codes stored in the ShopEasy database.
           </p>
         </div>
-        <button
-          onClick={() => alert('New Campaign modal opening...')}
-          className="bg-[#5135ED] hover:bg-[#3925C5] text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-md shadow-[#5135ED]/20 flex items-center space-x-1.5 transition-transform active:scale-95"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Create Campaign</span>
-        </button>
+        <div className="flex items-center space-x-2.5">
+          <button
+            onClick={fetchPromotions}
+            className="bg-white hover:bg-[#F7F7FC] text-[#15152D] font-bold text-xs px-3.5 py-2.5 rounded-xl border border-[#E8E7F0] flex items-center space-x-1.5 transition-colors"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-[#5135ED] ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+          <button
+            onClick={() => {
+              setFormError('');
+              setModalOpen(true);
+            }}
+            className="bg-[#5135ED] hover:bg-[#3925C5] text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-md shadow-[#5135ED]/20 flex items-center space-x-1.5 transition-transform active:scale-95"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Create Promotion</span>
+          </button>
+        </div>
       </div>
 
-      {/* ===================== TABS BAR ===================== */}
-      <div className="flex items-center space-x-2 overflow-x-auto pb-1">
-        {[
-          { id: 'Campaigns', label: 'Campaigns', icon: Megaphone },
-          { id: 'Discount Codes', label: 'Discount Codes', icon: Tag },
-          { id: 'Promotions', label: 'Promotions', icon: Gift },
-          { id: 'Email Marketing', label: 'Email Marketing', icon: Mail },
-          { id: 'Notifications', label: 'Notifications', icon: Sparkles },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-                isActive
-                  ? 'bg-[#5135ED] text-white shadow-sm'
-                  : 'bg-white text-[#77778D] hover:text-[#15152D] border border-[#E8E7F0]'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* ===================== 4 METRICS CARDS ===================== */}
+      {/* ===================== 4 METRICS CARDS (LIVE DATABASE DATA) ===================== */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
         <div className="bg-white rounded-2xl p-5 border border-[#E8E7F0] shadow-soft flex items-center justify-between">
           <div className="flex items-center space-x-3.5">
@@ -116,12 +221,11 @@ export const Marketing: React.FC = () => {
               <Megaphone className="w-6 h-6" />
             </div>
             <div>
-              <p className="text-xs font-semibold text-[#77778D]">Total Campaigns</p>
-              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">6</h3>
-              <p className="text-[11px] font-bold text-[#19A76B] flex items-center mt-0.5">
-                <ArrowUpRight className="w-3 h-3 mr-0.5" />
-                <span>20%</span>
-              </p>
+              <p className="text-xs font-semibold text-[#77778D]">Total Promotions</p>
+              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">
+                {loading ? '...' : metrics.totalPromotions.toLocaleString()}
+              </h3>
+              <p className="text-[11px] font-bold text-[#5135ED] mt-0.5">In database</p>
             </div>
           </div>
           <Sparkline color="purple" />
@@ -134,11 +238,10 @@ export const Marketing: React.FC = () => {
             </div>
             <div>
               <p className="text-xs font-semibold text-[#77778D]">Active Promotions</p>
-              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">3</h3>
-              <p className="text-[11px] font-bold text-[#19A76B] flex items-center mt-0.5">
-                <ArrowUpRight className="w-3 h-3 mr-0.5" />
-                <span>0%</span>
-              </p>
+              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">
+                {loading ? '...' : metrics.activePromotions.toLocaleString()}
+              </h3>
+              <p className="text-[11px] font-bold text-[#19A76B] mt-0.5">Live in mobile app</p>
             </div>
           </div>
           <Sparkline color="green" />
@@ -150,12 +253,11 @@ export const Marketing: React.FC = () => {
               <Users className="w-6 h-6" />
             </div>
             <div>
-              <p className="text-xs font-semibold text-[#77778D]">Total Reach</p>
-              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">24.5K</h3>
-              <p className="text-[11px] font-bold text-[#19A76B] flex items-center mt-0.5">
-                <ArrowUpRight className="w-3 h-3 mr-0.5" />
-                <span>35%</span>
-              </p>
+              <p className="text-xs font-semibold text-[#77778D]">Code Redemptions</p>
+              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">
+                {loading ? '...' : metrics.totalRedemptions.toLocaleString()}
+              </h3>
+              <p className="text-[11px] font-bold text-[#3B82F6] mt-0.5">Total uses</p>
             </div>
           </div>
           <Sparkline color="blue" />
@@ -167,11 +269,12 @@ export const Marketing: React.FC = () => {
               <ShoppingCart className="w-6 h-6" />
             </div>
             <div>
-              <p className="text-xs font-semibold text-[#77778D]">Total Sales from Marketing</p>
-              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">₦785,000</h3>
-              <p className="text-[11px] font-bold text-[#19A76B] flex items-center mt-0.5">
-                <ArrowUpRight className="w-3 h-3 mr-0.5" />
-                <span>42%</span>
+              <p className="text-xs font-semibold text-[#77778D]">Promo Orders Sales</p>
+              <h3 className="text-xl font-extrabold text-[#15152D] mt-0.5">
+                {loading ? '...' : `₦${metrics.marketingSalesNaira.toLocaleString()}`}
+              </h3>
+              <p className="text-[11px] font-bold text-[#F59E0B] mt-0.5">
+                {metrics.promoOrdersCount} promo {metrics.promoOrdersCount === 1 ? 'order' : 'orders'}
               </p>
             </div>
           </div>
@@ -179,228 +282,311 @@ export const Marketing: React.FC = () => {
         </div>
       </div>
 
-      {/* ===================== MIDDLE GRID: ACTIVE CAMPAIGNS & PERFORMANCE ===================== */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Active Campaigns (2 Cols) */}
-        <div className="lg:col-span-2 bg-white rounded-2xl p-6 border border-[#E8E7F0] shadow-soft">
-          <div className="flex items-center justify-between mb-5">
-            <div className="flex items-center space-x-2">
-              <Megaphone className="w-4 h-4 text-[#5135ED]" />
-              <h3 className="font-extrabold text-base text-[#15152D]">Active Campaigns</h3>
-            </div>
-            <span className="text-xs font-bold text-[#5135ED] cursor-pointer hover:underline">View All →</span>
+      {/* ===================== ACTIVE PROMOTIONAL CAMPAIGNS ===================== */}
+      <div className="bg-white rounded-2xl p-6 border border-[#E8E7F0] shadow-soft">
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center space-x-2">
+            <Megaphone className="w-4 h-4 text-[#5135ED]" />
+            <h3 className="font-extrabold text-base text-[#15152D]">Active Campaigns</h3>
           </div>
-
-          <div className="space-y-4">
-            {/* Banner 1: Special Discount 10% */}
-            <div className="bg-gradient-to-r from-[#5135ED] to-[#3925C5] rounded-2xl p-4 text-white flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-md">
-              <div className="flex items-center space-x-4">
-                <div className="w-14 h-14 rounded-2xl bg-white/20 backdrop-blur-md flex flex-col items-center justify-center text-center shrink-0 p-1">
-                  <span className="text-[9px] font-bold uppercase tracking-wider text-white/80">Special</span>
-                  <span className="text-xs font-black text-[#FFC928]">10% OFF</span>
-                </div>
-                <div>
-                  <div className="flex items-center space-x-2">
-                    <h4 className="font-extrabold text-sm text-white">10% Off Everything</h4>
-                    <span className="bg-[#19A76B] text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
-                      • Active
-                    </span>
-                  </div>
-                  <p className="text-xs text-white/80 mt-0.5">Get 10% discount on all products this weekend.</p>
-                  <div className="flex items-center space-x-4 text-xs font-semibold text-white/90 mt-2">
-                    <span>👥 8.5K Reach</span>
-                    <span>🛒 1.2K Orders</span>
-                    <span>₦482,000</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center space-x-3 shrink-0">
-                <span className="text-xs text-white/70 font-medium">Ends: Nov 30, 2026</span>
-                <button className="bg-white text-[#5135ED] font-bold text-xs px-3.5 py-1.5 rounded-xl hover:bg-gray-100 shadow-sm">
-                  View Stats
-                </button>
-                <button className="text-white/70 hover:text-white p-1">
-                  <MoreHorizontal className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            {/* Banner 2: Free Delivery Campaign */}
-            <div className="bg-gradient-to-r from-[#281B9B] to-[#3925C5] rounded-2xl p-4 text-white flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-md">
-              <div className="flex items-center space-x-4">
-                <div className="w-14 h-14 rounded-2xl bg-white/20 backdrop-blur-md flex flex-col items-center justify-center text-center shrink-0 p-1">
-                  <span className="text-[9px] font-bold uppercase tracking-wider text-[#FFC928]">Free</span>
-                  <span className="text-[10px] font-black text-white">Delivery</span>
-                </div>
-                <div>
-                  <div className="flex items-center space-x-2">
-                    <h4 className="font-extrabold text-sm text-white">Free Delivery Campaign</h4>
-                    <span className="bg-[#19A76B] text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
-                      • Active
-                    </span>
-                  </div>
-                  <p className="text-xs text-white/80 mt-0.5">Enjoy free delivery on all orders this month.</p>
-                  <div className="flex items-center space-x-4 text-xs font-semibold text-white/90 mt-2">
-                    <span>👥 12.3K Reach</span>
-                    <span>🛒 980 Orders</span>
-                    <span>₦390,000</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center space-x-3 shrink-0">
-                <span className="text-xs text-white/70 font-medium">Ends: Nov 30, 2026</span>
-                <button className="bg-white text-[#5135ED] font-bold text-xs px-3.5 py-1.5 rounded-xl hover:bg-gray-100 shadow-sm">
-                  View Stats
-                </button>
-                <button className="text-white/70 hover:text-white p-1">
-                  <MoreHorizontal className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          </div>
+          <span className="text-xs font-semibold text-[#77778D]">
+            {activePromosList.length} active
+          </span>
         </div>
 
-        {/* Marketing Performance Area Chart (1 Col) */}
-        <div className="bg-white rounded-2xl p-6 border border-[#E8E7F0] shadow-soft flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center space-x-2">
-                <span className="font-bold text-[#5135ED]">📈</span>
-                <h3 className="font-extrabold text-base text-[#15152D]">Marketing Performance</h3>
-              </div>
-              <div className="flex items-center space-x-1 text-xs text-[#77778D] font-semibold bg-[#F7F7FC] px-2.5 py-1 rounded-lg border border-[#E8E7F0]">
-                <span>Last 30 Days</span>
-              </div>
+        {!loading && activePromosList.length === 0 ? (
+          <div className="py-10 px-6 bg-[#F7F7FC] rounded-2xl border border-dashed border-[#E8E7F0] text-center">
+            <div className="w-12 h-12 rounded-2xl bg-[#EEEAFE] text-[#5135ED] flex items-center justify-center mx-auto mb-3">
+              <Gift className="w-6 h-6" />
             </div>
-
-            <div className="flex items-center space-x-4 text-xs font-bold mb-3">
-              <div className="flex items-center space-x-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#5135ED]" />
-                <span className="text-[#15152D]">Reach</span>
-              </div>
-              <div className="flex items-center space-x-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#C4B5FD]" />
-                <span className="text-[#77778D]">Sales</span>
-              </div>
-            </div>
-
-            <div className="h-52 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={performanceData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                  <XAxis dataKey="date" stroke="#77778D" fontSize={11} tickLine={false} />
-                  <YAxis stroke="#77778D" fontSize={11} tickLine={false} tickFormatter={(v) => `${v / 1000}k`} />
-                  <Tooltip contentStyle={{ backgroundColor: '#15152D', borderRadius: '10px', color: '#fff', fontSize: '11px' }} />
-                  <Area type="monotone" dataKey="reach" stroke="#5135ED" strokeWidth={2.5} fill="#5135ED" fillOpacity={0.15} />
-                  <Area type="monotone" dataKey="sales" stroke="#C4B5FD" strokeWidth={2} fill="#C4B5FD" fillOpacity={0.2} />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
+            <h4 className="font-extrabold text-sm text-[#15152D]">No active campaigns yet</h4>
+            <p className="text-xs text-[#77778D] mt-1 max-w-sm mx-auto">
+              Create a real discount code or promotional campaign to display it here and activate it for customers in the mobile app.
+            </p>
           </div>
-        </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {activePromosList.map((promo) => (
+              <div
+                key={promo._id}
+                className="bg-gradient-to-r from-[#5135ED] to-[#3925C5] rounded-2xl p-4 text-white flex items-center justify-between gap-4 shadow-md"
+              >
+                <div className="flex items-center space-x-3.5">
+                  <div className="w-14 h-14 rounded-2xl bg-white/20 backdrop-blur-md flex flex-col items-center justify-center text-center shrink-0 p-1">
+                    <span className="text-[9px] font-bold uppercase tracking-wider text-white/80">Code</span>
+                    <span className="text-[11px] font-black text-[#FFC928] truncate max-w-[48px]">
+                      {formatDiscount(promo)}
+                    </span>
+                  </div>
+                  <div>
+                    <div className="flex items-center space-x-2">
+                      <h4 className="font-extrabold text-sm text-white">{promo.code}</h4>
+                      <span className="bg-[#19A76B] text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
+                        Active
+                      </span>
+                    </div>
+                    <p className="text-xs text-white/80 mt-0.5">
+                      {promo.description || `${formatDiscount(promo)} discount code`}
+                    </p>
+                    <p className="text-[11px] text-white/75 font-semibold mt-1.5">
+                      Used {promo.usageCount || 0} time(s) • Ends: {formatExpiry(promo.expiresAt)}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* ===================== BOTTOM GRID: PROMOTIONS & QUICK ACTIONS ===================== */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Promotions Table (2 Cols) */}
-        <div className="lg:col-span-2 bg-white rounded-2xl p-6 border border-[#E8E7F0] shadow-soft">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center space-x-2">
-              <Tag className="w-4 h-4 text-[#5135ED]" />
-              <h3 className="font-extrabold text-base text-[#15152D]">Promotions</h3>
-            </div>
-            <span className="text-xs font-bold text-[#5135ED] cursor-pointer hover:underline">View All →</span>
+      {/* ===================== PROMOTIONS TABLE ===================== */}
+      <div className="bg-white rounded-2xl border border-[#E8E7F0] shadow-soft overflow-hidden">
+        <div className="p-5 border-b border-[#E8E7F0] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-center space-x-2">
+            <Tag className="w-4 h-4 text-[#5135ED]" />
+            <h3 className="font-extrabold text-base text-[#15152D]">Discount Codes & Promotions</h3>
           </div>
+          <div className="flex items-center space-x-2 text-xs font-bold">
+            {(['All', 'Active', 'Inactive'] as const).map((tab) => (
+              <button
+                key={tab}
+                onClick={() => setActiveTab(tab)}
+                className={`px-3 py-1.5 rounded-xl transition-colors ${
+                  activeTab === tab
+                    ? 'bg-[#5135ED] text-white'
+                    : 'bg-[#F7F7FC] text-[#77778D] hover:text-[#15152D]'
+                }`}
+              >
+                {tab}
+              </button>
+            ))}
+          </div>
+        </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-[#F7F7FC] text-[#77778D] font-bold border-b border-[#E8E7F0]">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-[#F7F7FC] text-[#77778D] font-bold border-b border-[#E8E7F0]">
+              <tr>
+                <th className="p-4">Code</th>
+                <th className="p-4">Discount</th>
+                <th className="p-4">Min Order</th>
+                <th className="p-4">Redemptions</th>
+                <th className="p-4">Valid Until</th>
+                <th className="p-4">Status</th>
+                <th className="p-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E8E7F0]">
+              {loading ? (
                 <tr>
-                  <th className="p-3">Code</th>
-                  <th className="p-3">Discount</th>
-                  <th className="p-3">Min Order</th>
-                  <th className="p-3">Valid Until</th>
-                  <th className="p-3">Status</th>
-                  <th className="p-3 text-right">Actions</th>
+                  <td colSpan={7} className="p-10 text-center text-[#77778D]">
+                    <Loader2 className="w-5 h-5 animate-spin mx-auto text-[#5135ED]" />
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E8E7F0]">
-                {promotions.map((promo) => (
-                  <tr key={promo.code} className="hover:bg-gray-50/60">
-                    <td className="p-3 font-extrabold text-[#5135ED]">{promo.code}</td>
-                    <td className="p-3 font-bold text-[#15152D]">{promo.discount}</td>
-                    <td className="p-3 text-[#77778D] font-medium">{promo.minOrder}</td>
-                    <td className="p-3 text-[#77778D] font-medium">{promo.validUntil}</td>
-                    <td className="p-3">
-                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold ${promo.status === 'Active' ? 'bg-[#E7F8F0] text-[#19A76B]' : 'bg-gray-100 text-gray-600'}`}>
+              ) : filteredPromotions.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="p-12 text-center">
+                    <div className="w-12 h-12 rounded-2xl bg-[#EEEAFE] text-[#5135ED] flex items-center justify-center mx-auto mb-3">
+                      <Tag className="w-6 h-6" />
+                    </div>
+                    <h4 className="font-extrabold text-sm text-[#15152D]">No promotions found</h4>
+                    <p className="text-xs text-[#77778D] mt-1 max-w-sm mx-auto">
+                      Click <strong>Create Promotion</strong> to add your first live discount code.
+                    </p>
+                  </td>
+                </tr>
+              ) : (
+                filteredPromotions.map((promo) => (
+                  <tr key={promo._id} className="hover:bg-gray-50/60">
+                    <td className="p-4">
+                      <p className="font-extrabold text-[#5135ED]">{promo.code}</p>
+                      {promo.description && (
+                        <p className="text-[11px] text-[#77778D] truncate max-w-[200px]">{promo.description}</p>
+                      )}
+                    </td>
+                    <td className="p-4 font-bold text-[#15152D]">{formatDiscount(promo)}</td>
+                    <td className="p-4 text-[#77778D] font-medium">
+                      ₦{Math.round((promo.minOrderValueKobo || 0) / 100).toLocaleString()}
+                    </td>
+                    <td className="p-4 text-[#15152D] font-bold">
+                      {promo.usageCount || 0}
+                      {promo.usageLimit ? ` / ${promo.usageLimit}` : ''}
+                    </td>
+                    <td className="p-4 text-[#77778D] font-medium">{formatExpiry(promo.expiresAt)}</td>
+                    <td className="p-4">
+                      <span
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                          promo.isActive ? 'bg-[#E7F8F0] text-[#19A76B]' : 'bg-gray-100 text-gray-600'
+                        }`}
+                      >
                         <span className="w-1.5 h-1.5 rounded-full bg-current mr-1.5" />
-                        {promo.status}
+                        {promo.isActive ? 'Active' : 'Inactive'}
                       </span>
                     </td>
-                    <td className="p-3 text-right space-x-2 text-[#77778D]">
-                      <button className="hover:text-[#5135ED] p-1"><Edit2 className="w-3.5 h-3.5" /></button>
-                      <button className="hover:text-[#E94B59] p-1"><Trash2 className="w-3.5 h-3.5" /></button>
+                    <td className="p-4 text-right">
+                      <div className="flex items-center justify-end space-x-2">
+                        <button
+                          onClick={() => handleToggleStatus(promo._id)}
+                          title={promo.isActive ? 'Deactivate' : 'Activate'}
+                          className="text-[#5135ED] hover:bg-[#EEEAFE] p-1.5 rounded-lg transition-colors"
+                        >
+                          {promo.isActive ? (
+                            <PauseCircle className="w-4 h-4" />
+                          ) : (
+                            <CheckCircle className="w-4 h-4 text-[#19A76B]" />
+                          )}
+                        </button>
+                        <button
+                          onClick={() => handleDelete(promo._id, promo.code)}
+                          title="Delete"
+                          className="text-[#E94B59] hover:bg-[#FEECEE] p-1.5 rounded-lg transition-colors"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
 
-        {/* Quick Actions (1 Col) */}
-        <div className="bg-white rounded-2xl p-6 border border-[#E8E7F0] shadow-soft flex flex-col justify-between">
-          <div>
-            <div className="flex items-center space-x-2 mb-4">
-              <span className="text-[#5135ED] font-bold">⚡</span>
-              <h3 className="font-extrabold text-base text-[#15152D]">Quick Actions</h3>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                onClick={() => alert('New Campaign')}
-                className="bg-[#F7F7FC] hover:bg-[#EEEAFE] rounded-2xl p-4 flex flex-col items-center justify-center text-center border border-[#E8E7F0] transition-colors group"
-              >
-                <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center text-[#5135ED] mb-2 shadow-xs group-hover:scale-105 transition-transform">
-                  <Megaphone className="w-5 h-5" />
-                </div>
-                <span className="text-xs font-bold text-[#15152D]">Create Campaign</span>
-              </button>
-
-              <button
-                onClick={() => alert('Add Discount Code')}
-                className="bg-[#F7F7FC] hover:bg-[#EEEAFE] rounded-2xl p-4 flex flex-col items-center justify-center text-center border border-[#E8E7F0] transition-colors group"
-              >
-                <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center text-[#5135ED] mb-2 shadow-xs group-hover:scale-105 transition-transform">
-                  <Tag className="w-5 h-5" />
-                </div>
-                <span className="text-xs font-bold text-[#15152D]">Add Discount Code</span>
-              </button>
-
-              <button
-                onClick={() => alert('Create Promotion')}
-                className="bg-[#F7F7FC] hover:bg-[#EEEAFE] rounded-2xl p-4 flex flex-col items-center justify-center text-center border border-[#E8E7F0] transition-colors group"
-              >
-                <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center text-[#5135ED] mb-2 shadow-xs group-hover:scale-105 transition-transform">
-                  <Gift className="w-5 h-5" />
-                </div>
-                <span className="text-xs font-bold text-[#15152D]">Create Promotion</span>
-              </button>
-
-              <button
-                onClick={() => alert('Send Newsletter')}
-                className="bg-[#F7F7FC] hover:bg-[#EEEAFE] rounded-2xl p-4 flex flex-col items-center justify-center text-center border border-[#E8E7F0] transition-colors group"
-              >
-                <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center text-[#5135ED] mb-2 shadow-xs group-hover:scale-105 transition-transform">
-                  <Mail className="w-5 h-5" />
-                </div>
-                <span className="text-xs font-bold text-[#15152D]">Send Newsletter</span>
-              </button>
-            </div>
-          </div>
+        <div className="p-4 border-t border-[#E8E7F0] flex items-center justify-between text-xs text-[#77778D] font-semibold">
+          <p>
+            Showing <strong className="text-[#15152D] font-bold">{filteredPromotions.length}</strong> of{' '}
+            <strong className="text-[#15152D] font-bold">{promotions.length}</strong> promotion(s)
+          </p>
+          <span className="text-[11px] text-[#77778D]">Database synchronized</span>
         </div>
       </div>
+
+      {/* ===================== CREATE PROMOTION MODAL ===================== */}
+      {modalOpen && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-[#E8E7F0]">
+            <div className="flex items-center justify-between pb-3.5 border-b border-[#E8E7F0] mb-4">
+              <h3 className="font-extrabold text-base text-[#15152D]">Create Promotion Code</h3>
+              <button onClick={() => setModalOpen(false)} className="text-[#77778D] hover:text-[#15152D]">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {formError && (
+              <div className="mb-3 p-3 rounded-xl bg-[#FEECEE] text-[#E94B59] text-xs font-bold">
+                {formError}
+              </div>
+            )}
+
+            <form onSubmit={handleCreatePromotion} className="space-y-3.5 text-xs font-semibold">
+              <div>
+                <label className="block text-[#15152D] mb-1">Promo Code</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. SAVE10"
+                  value={formData.code}
+                  onChange={(e) => setFormData({ ...formData, code: e.target.value.toUpperCase() })}
+                  className="w-full bg-[#F7F7FC] rounded-xl px-3.5 py-2.5 border border-[#E8E7F0] uppercase focus:outline-none focus:border-[#5135ED]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[#15152D] mb-1">Description</label>
+                <input
+                  type="text"
+                  placeholder="e.g. 10% off orders above ₦20,000"
+                  value={formData.description}
+                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                  className="w-full bg-[#F7F7FC] rounded-xl px-3.5 py-2.5 border border-[#E8E7F0] focus:outline-none focus:border-[#5135ED]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[#15152D] mb-1">Discount Type</label>
+                  <select
+                    value={formData.discountType}
+                    onChange={(e) =>
+                      setFormData({ ...formData, discountType: e.target.value as 'percentage' | 'fixed' })
+                    }
+                    className="w-full bg-[#F7F7FC] rounded-xl px-3 py-2.5 border border-[#E8E7F0]"
+                  >
+                    <option value="percentage">Percentage (%)</option>
+                    <option value="fixed">Fixed Amount (₦)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[#15152D] mb-1">
+                    {formData.discountType === 'percentage' ? 'Percent (%)' : 'Amount (₦)'}
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={1}
+                    max={formData.discountType === 'percentage' ? 100 : undefined}
+                    value={formData.discountValue}
+                    onChange={(e) => setFormData({ ...formData, discountValue: e.target.value })}
+                    className="w-full bg-[#F7F7FC] rounded-xl px-3.5 py-2.5 border border-[#E8E7F0]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[#15152D] mb-1">Min Order (₦)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    placeholder="0"
+                    value={formData.minOrderValueNaira}
+                    onChange={(e) => setFormData({ ...formData, minOrderValueNaira: e.target.value })}
+                    className="w-full bg-[#F7F7FC] rounded-xl px-3.5 py-2.5 border border-[#E8E7F0]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#15152D] mb-1">Usage Limit (Optional)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    placeholder="Unlimited"
+                    value={formData.usageLimit}
+                    onChange={(e) => setFormData({ ...formData, usageLimit: e.target.value })}
+                    className="w-full bg-[#F7F7FC] rounded-xl px-3.5 py-2.5 border border-[#E8E7F0]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[#15152D] mb-1">Expiry Date (Optional)</label>
+                <input
+                  type="date"
+                  value={formData.expiresAt}
+                  onChange={(e) => setFormData({ ...formData, expiresAt: e.target.value })}
+                  className="w-full bg-[#F7F7FC] rounded-xl px-3.5 py-2.5 border border-[#E8E7F0]"
+                />
+              </div>
+
+              <div className="flex items-center justify-end space-x-2 pt-3 border-t border-[#E8E7F0]">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="px-4 py-2.5 rounded-xl border border-[#E8E7F0] text-[#77778D] font-bold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="px-5 py-2.5 rounded-xl bg-[#5135ED] text-white font-bold hover:bg-[#3925C5] disabled:opacity-60"
+                >
+                  {submitting ? 'Creating...' : 'Create Promotion'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

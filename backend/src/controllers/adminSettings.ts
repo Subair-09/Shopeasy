@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { StoreSettings } from '../models/StoreSettings';
 import { Promotion } from '../models/Promotion';
+import { Order } from '../models/Order';
 import { AuditLog } from '../models/AuditLog';
 import { recordAuditLog } from '../utils/audit';
 import { PaystackService } from '../services/paystack';
@@ -212,8 +213,35 @@ export const adminClearPaystackDbKey = async (req: any, res: Response): Promise<
 
 export const adminGetPromotions = async (_req: Request, res: Response): Promise<void> => {
   try {
-    const promotions = await Promotion.find().sort({ createdAt: -1 });
-    res.json({ success: true, data: { promotions } });
+    const [promotions, promoOrders] = await Promise.all([
+      Promotion.find().sort({ createdAt: -1 }),
+      Order.find({ discountKobo: { $gt: 0 }, orderStatus: { $ne: 'Cancelled' } }).select(
+        'totalKobo discountKobo paymentStatus createdAt'
+      ),
+    ]);
+
+    const now = new Date();
+    const activeCount = promotions.filter(
+      (p) => p.isActive && (!p.expiresAt || new Date(p.expiresAt) >= now)
+    ).length;
+    const totalRedemptions = promotions.reduce((acc, p) => acc + (p.usageCount || 0), 0);
+    const marketingRevenueKobo = promoOrders
+      .filter((o) => o.paymentStatus === 'Paid')
+      .reduce((acc, o) => acc + (o.totalKobo || 0), 0);
+
+    res.json({
+      success: true,
+      data: {
+        promotions,
+        metrics: {
+          totalPromotions: promotions.length,
+          activePromotions: activeCount,
+          totalRedemptions,
+          marketingSalesNaira: Math.round(marketingRevenueKobo / 100),
+          promoOrdersCount: promoOrders.length,
+        },
+      },
+    });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -221,24 +249,64 @@ export const adminGetPromotions = async (_req: Request, res: Response): Promise<
 
 export const adminCreatePromotion = async (req: any, res: Response): Promise<void> => {
   try {
-    const { code, discountType, discountValue, minimumSpendKobo, expiresAt, maxUses } = req.body;
+    const {
+      code,
+      description = '',
+      discountType = 'percentage',
+      discountValue,
+      minOrderValueNaira = 0,
+      maxDiscountNaira,
+      usageLimit,
+      expiresAt,
+    } = req.body;
 
-    const existing = await Promotion.findOne({ code: code.toUpperCase() });
+    if (!code || !String(code).trim()) {
+      res.status(400).json({ success: false, message: 'Promotion code is required' });
+      return;
+    }
+
+    const normalizedCode = String(code).trim().toUpperCase();
+    const numValue = Number(discountValue);
+    if (!Number.isFinite(numValue) || numValue <= 0) {
+      res.status(400).json({ success: false, message: 'Discount value must be greater than 0' });
+      return;
+    }
+
+    if (discountType === 'percentage' && numValue > 100) {
+      res.status(400).json({ success: false, message: 'Percentage discount cannot exceed 100%' });
+      return;
+    }
+
+    const existing = await Promotion.findOne({ code: normalizedCode });
     if (existing) {
       res.status(400).json({ success: false, message: 'Promotion code already exists' });
       return;
     }
 
-    const promo = await Promotion.create({
-      code: code.toUpperCase(),
-      discountType,
-      discountValue,
-      minimumSpendKobo: minimumSpendKobo || 0,
-      expiresAt: expiresAt || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-      maxUses: maxUses || 100,
-      usedCount: 0,
+    const promoData: any = {
+      code: normalizedCode,
+      description: String(description || '').trim(),
+      minOrderValueKobo: Math.max(0, Math.round(Number(minOrderValueNaira || 0) * 100)),
+      usageCount: 0,
       isActive: true,
-    });
+      expiresAt: expiresAt ? new Date(expiresAt) : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+    };
+
+    if (discountType === 'fixed') {
+      promoData.fixedDiscountKobo = Math.round(numValue * 100);
+    } else {
+      promoData.discountPercentage = numValue;
+    }
+
+    if (maxDiscountNaira && Number(maxDiscountNaira) > 0) {
+      promoData.maxDiscountKobo = Math.round(Number(maxDiscountNaira) * 100);
+    }
+
+    if (usageLimit && Number(usageLimit) > 0) {
+      promoData.usageLimit = Math.round(Number(usageLimit));
+    }
+
+    const promo = await Promotion.create(promoData);
 
     await recordAuditLog({
       adminId: req.admin?._id,
@@ -253,6 +321,62 @@ export const adminCreatePromotion = async (req: any, res: Response): Promise<voi
       success: true,
       message: 'Promotion created successfully',
       data: { promotion: promo },
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const adminTogglePromotionStatus = async (req: any, res: Response): Promise<void> => {
+  try {
+    const promo = await Promotion.findById(req.params.id);
+    if (!promo) {
+      res.status(404).json({ success: false, message: 'Promotion not found' });
+      return;
+    }
+
+    promo.isActive = !promo.isActive;
+    await promo.save();
+
+    await recordAuditLog({
+      adminId: req.admin?._id,
+      adminEmail: req.admin?.email,
+      action: promo.isActive ? 'Activate Promotion' : 'Deactivate Promotion',
+      targetResource: 'Promotion',
+      targetId: promo._id.toString(),
+      description: `Promotion ${promo.code} set to ${promo.isActive ? 'Active' : 'Inactive'}`,
+    });
+
+    res.json({
+      success: true,
+      message: `Promotion ${promo.code} is now ${promo.isActive ? 'Active' : 'Inactive'}`,
+      data: { promotion: promo },
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const adminDeletePromotion = async (req: any, res: Response): Promise<void> => {
+  try {
+    const promo = await Promotion.findByIdAndDelete(req.params.id);
+    if (!promo) {
+      res.status(404).json({ success: false, message: 'Promotion not found' });
+      return;
+    }
+
+    await recordAuditLog({
+      adminId: req.admin?._id,
+      adminEmail: req.admin?.email,
+      action: 'Delete Promotion',
+      targetResource: 'Promotion',
+      targetId: promo._id.toString(),
+      description: `Deleted promotion code ${promo.code}`,
+    });
+
+    res.json({
+      success: true,
+      message: 'Promotion deleted successfully',
     });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });
