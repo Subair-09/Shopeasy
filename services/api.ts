@@ -75,7 +75,8 @@ const request = async (endpoint: string, options: RequestInit = {}): Promise<any
   }
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 9000);
+  const timeoutMs = endpoint.includes('/upload') ? 25000 : 12000;
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     let url = `${API_URL}${endpoint}`;
@@ -353,6 +354,24 @@ export const updateCustomerProfileAPI = async (profileData: {
     body: JSON.stringify(profileData),
   });
   return json?.data?.customer || null;
+};
+
+export const uploadCustomerAvatarAPI = async (
+  base64: string,
+  mimeType: string = 'image/jpeg'
+): Promise<string> => {
+  const json = await request('/customer/upload', {
+    method: 'POST',
+    body: JSON.stringify({
+      base64,
+      mimeType,
+      folder: 'shopeasy/avatars',
+    }),
+  });
+  if (!json?.success || !json?.data?.url) {
+    throw new Error(json?.message || 'Unable to upload profile picture.');
+  }
+  return json.data.url;
 };
 
 export const addCustomerAddressAPI = async (address: {

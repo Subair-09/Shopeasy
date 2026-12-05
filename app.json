@@ -24,7 +24,14 @@
     },
     "plugins": [
       "expo-router",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "ShopEasy needs access to your photo library so you can upload a profile picture.",
+          "cameraPermission": "ShopEasy needs access to your camera so you can take a profile picture."
+        }
+      ]
     ]
   }
 }

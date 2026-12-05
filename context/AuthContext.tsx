@@ -284,16 +284,20 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const updateProfile = async (updatedData: Partial<UserProfile>) => {
     if (!user) return;
-    const updated = { ...user, ...updatedData };
+    const liveCust = await updateCustomerProfileAPI({
+      name: updatedData.name,
+      phone: updatedData.phone,
+      avatar: updatedData.avatar,
+    });
+    const updated: UserProfile = {
+      ...user,
+      ...updatedData,
+      name: liveCust?.name || updatedData.name || user.name,
+      phone: liveCust?.phone !== undefined ? liveCust.phone : (updatedData.phone ?? user.phone),
+      avatar: liveCust?.avatar || updatedData.avatar || user.avatar,
+    };
     setUser(updated);
     await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(updated));
-    try {
-      await updateCustomerProfileAPI({
-        name: updatedData.name,
-        phone: updatedData.phone,
-        avatar: updatedData.avatar,
-      });
-    } catch {}
   };
 
   const addAddress = async (addr: {

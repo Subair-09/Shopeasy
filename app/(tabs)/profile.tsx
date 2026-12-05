@@ -8,14 +8,18 @@ import {
   TouchableOpacity,
   Alert,
   Modal,
+  ActivityIndicator,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
+import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Colors from '../../constants/colors';
 import { useAuth } from '../../context/AuthContext';
 import { CustomButton } from '../../components/CustomButton';
+import { uploadCustomerAvatarAPI } from '../../services/api';
 
 interface MenuItem {
   id: string;
@@ -29,8 +33,80 @@ interface MenuItem {
 
 export default function ProfileScreen() {
   const router = useRouter();
-  const { user, logout } = useAuth();
+  const { user, logout, updateProfile } = useAuth();
   const [benefitsModalVisible, setBenefitsModalVisible] = useState<boolean>(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState<boolean>(false);
+
+  const uploadPickedAsset = async (asset: ImagePicker.ImagePickerAsset) => {
+    if (!asset.base64) {
+      Alert.alert('Upload Error', 'Could not read image data. Please try another photo.');
+      return;
+    }
+    setUploadingAvatar(true);
+    try {
+      const uploadedUrl = await uploadCustomerAvatarAPI(
+        asset.base64,
+        asset.mimeType || 'image/jpeg'
+      );
+      await updateProfile({ avatar: uploadedUrl });
+      Alert.alert('Photo Updated', 'Your profile picture has been updated.');
+    } catch (err: any) {
+      Alert.alert('Upload Failed', err?.message || 'Unable to upload profile picture.');
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
+  const handleQuickPhotoUpload = () => {
+    if (uploadingAvatar) return;
+
+    const pickGallery = async () => {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Permission Required', 'Please allow photo library access in settings.');
+        return;
+      }
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.6,
+        base64: true,
+      });
+      if (!res.canceled && res.assets?.[0]) {
+        await uploadPickedAsset(res.assets[0]);
+      }
+    };
+
+    const pickCamera = async () => {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Permission Required', 'Please allow camera access in settings.');
+        return;
+      }
+      const res = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.6,
+        base64: true,
+      });
+      if (!res.canceled && res.assets?.[0]) {
+        await uploadPickedAsset(res.assets[0]);
+      }
+    };
+
+    if (Platform.OS === 'web') {
+      pickGallery();
+      return;
+    }
+
+    Alert.alert('Update Profile Picture', 'Choose a photo source', [
+      { text: 'Take Photo', onPress: pickCamera },
+      { text: 'Choose from Gallery', onPress: pickGallery },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
 
   const handleLogout = () => {
     Alert.alert(
@@ -137,14 +213,30 @@ export default function ProfileScreen() {
           onPress={() => router.push('/profile/edit')}
           style={styles.profileCard}
         >
-          <Image
-            source={{
-              uri:
-                user?.avatar ||
-                'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&q=80',
-            }}
-            style={styles.avatarImage}
-          />
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={handleQuickPhotoUpload}
+            disabled={uploadingAvatar}
+            style={styles.avatarContainer}
+          >
+            <Image
+              source={{
+                uri:
+                  user?.avatar ||
+                  'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&q=80',
+              }}
+              style={styles.avatarImage}
+            />
+            {uploadingAvatar ? (
+              <View style={styles.avatarLoadingOverlay}>
+                <ActivityIndicator size="small" color={Colors.white} />
+              </View>
+            ) : (
+              <View style={styles.avatarCameraBadge}>
+                <Ionicons name="camera" size={11} color={Colors.white} />
+              </View>
+            )}
+          </TouchableOpacity>
           <View style={styles.profileTextCol}>
             <Text style={styles.profileName}>{user?.name || 'Customer'}</Text>
             <Text style={styles.profileEmail}>
@@ -333,13 +425,41 @@ const styles = StyleSheet.create({
     elevation: 2,
     marginBottom: 16,
   },
+  avatarContainer: {
+    position: 'relative',
+    marginRight: 14,
+  },
   avatarImage: {
     width: 60,
     height: 60,
     borderRadius: 30,
-    marginRight: 14,
     borderWidth: 2,
     borderColor: Colors.lightPurple,
+    backgroundColor: Colors.inputBackground,
+  },
+  avatarLoadingOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: 'rgba(21, 21, 45, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarCameraBadge: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: Colors.white,
   },
   profileTextCol: {
     flex: 1,
