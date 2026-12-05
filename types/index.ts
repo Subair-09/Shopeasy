@@ -48,6 +48,7 @@ export interface OrderItem {
 
 export interface Order {
   id: string;
+  mongoId?: string;
   date: string;
   items: OrderItem[];
   subtotal: number;
@@ -57,6 +58,8 @@ export interface Order {
   status: OrderStatus;
   deliveryAddress: string;
   paymentMethod: string;
+  paymentStatus?: 'Pending' | 'Paid' | 'Failed' | 'Refunded';
+  paymentReference?: string;
   trackingNumber: string;
   estimatedDelivery?: string;
 }

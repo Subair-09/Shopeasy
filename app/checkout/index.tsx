@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -7,9 +7,12 @@ import {
   TouchableOpacity,
   Image,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
+import * as Linking from 'expo-linking';
 import { Ionicons } from '@expo/vector-icons';
 import Colors from '../../constants/colors';
 import { Header } from '../../components/Header';
@@ -18,25 +21,51 @@ import { useCart } from '../../context/CartContext';
 import { useOrders } from '../../context/OrdersContext';
 import { useAuth } from '../../context/AuthContext';
 import { formatNaira } from '../../utils/currency';
+import {
+  fetchPaystackConfigAPI,
+  initializePaystackPaymentAPI,
+  verifyPaystackPaymentAPI,
+} from '../../services/api';
+
+WebBrowser.maybeCompleteAuthSession();
 
 type DeliveryMethod = 'standard' | 'express';
 type PaymentMethod = 'paystack' | 'bank_transfer' | 'cod';
+
+interface PendingPaystackSession {
+  orderId: string;
+  mongoId: string;
+  total: number;
+  reference: string;
+  authorizationUrl: string;
+}
 
 export default function CheckoutScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const { cart, subtotal, discountAmount, clearCart } = useCart();
-  const { placeOrder } = useOrders();
+  const { placeOrder, refreshOrders } = useOrders();
 
-  const [selectedAddressIndex, setSelectedAddressIndex] = useState<number>(0);
+  const [selectedAddressIndex] = useState<number>(0);
   const [deliveryMethod, setDeliveryMethod] = useState<DeliveryMethod>('standard');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('paystack');
   const [placingOrder, setPlacingOrder] = useState<boolean>(false);
+  const [statusMessage, setStatusMessage] = useState<string>('');
+  const [paystackMode, setPaystackMode] = useState<'live' | 'test' | 'unconfigured' | null>(null);
+  const [pendingSession, setPendingSession] = useState<PendingPaystackSession | null>(null);
+
+  useEffect(() => {
+    fetchPaystackConfigAPI().then((cfg) => {
+      if (cfg) {
+        setPaystackMode(cfg.mode);
+      }
+    });
+  }, []);
 
   const deliveryFee = deliveryMethod === 'standard' ? (subtotal >= 80000 ? 0 : 2500) : 5000;
   const finalTotal = Math.max(0, subtotal - discountAmount + deliveryFee);
 
-  const activeAddress = user?.addresses[selectedAddressIndex] || {
+  const activeAddress = user?.addresses?.[selectedAddressIndex] || {
     id: 'default',
     title: 'Home',
     street: '14 Admiralty Way, Lekki Phase 1',
@@ -45,14 +74,140 @@ export default function CheckoutScreen() {
     isDefault: true,
   };
 
+  const launchAndVerifyPaystack = async (session: PendingPaystackSession) => {
+    const appRedirectUrl = Linking.createURL('/checkout/success');
+    setStatusMessage('Opening secure Paystack checkout...');
+
+    const browserResult = await WebBrowser.openAuthSessionAsync(
+      session.authorizationUrl,
+      appRedirectUrl
+    );
+
+    // Extract reference from redirect URL if Paystack appended it, else use initialized reference
+    let verifyRef = session.reference;
+    if (browserResult.type === 'success' && browserResult.url) {
+      const parsed = Linking.parse(browserResult.url);
+      const urlRef = parsed.queryParams?.reference || parsed.queryParams?.trxref;
+      if (typeof urlRef === 'string' && urlRef.trim()) {
+        verifyRef = urlRef.trim();
+      }
+    }
+
+    setStatusMessage('Verifying payment with Paystack...');
+    const verification = await verifyPaystackPaymentAPI(verifyRef);
+
+    if (verification.paid) {
+      setPendingSession(null);
+      clearCart();
+      await refreshOrders();
+
+      router.replace({
+        pathname: '/checkout/success',
+        params: {
+          orderId: session.orderId,
+          total: `${verification.data?.amountNaira || session.total}`,
+          reference: verifyRef,
+          paymentMethod: 'Paystack',
+          paymentStatus: 'Paid',
+          channel: verification.data?.channel || 'card',
+        },
+      });
+      return true;
+    }
+
+    // Payment was closed or not completed yet — allow customer to retry or verify again
+    setPendingSession(session);
+    Alert.alert(
+      'Payment Not Completed',
+      verification.message ||
+        'We have not received payment confirmation from Paystack yet. You can resume payment or tap "Verify Payment" if you already paid.',
+      [
+        {
+          text: 'Resume Payment',
+          onPress: () => {
+            setPlacingOrder(true);
+            launchAndVerifyPaystack(session)
+              .catch((err: any) => Alert.alert('Payment Error', err?.message || 'Unable to verify payment.'))
+              .finally(() => {
+                setPlacingOrder(false);
+                setStatusMessage('');
+              });
+          },
+        },
+        {
+          text: 'Later',
+          style: 'cancel',
+        },
+      ]
+    );
+    return false;
+  };
+
+  const handleVerifyPending = async () => {
+    if (!pendingSession) return;
+    setPlacingOrder(true);
+    setStatusMessage('Checking payment status with Paystack...');
+    try {
+      const verification = await verifyPaystackPaymentAPI(pendingSession.reference);
+      if (verification.paid) {
+        const current = pendingSession;
+        setPendingSession(null);
+        clearCart();
+        await refreshOrders();
+        router.replace({
+          pathname: '/checkout/success',
+          params: {
+            orderId: current.orderId,
+            total: `${verification.data?.amountNaira || current.total}`,
+            reference: current.reference,
+            paymentMethod: 'Paystack',
+            paymentStatus: 'Paid',
+            channel: verification.data?.channel || 'card',
+          },
+        });
+      } else {
+        Alert.alert(
+          'Still Pending',
+          verification.message || 'Payment is still pending on Paystack. Tap Resume Paystack Checkout to complete it.'
+        );
+      }
+    } catch (err: any) {
+      Alert.alert('Verification Error', err?.message || 'Unable to verify payment right now.');
+    } finally {
+      setPlacingOrder(false);
+      setStatusMessage('');
+    }
+  };
+
   const handlePlaceOrder = async () => {
+    // If we already initialized a pending Paystack session for this checkout, resume it cleanly
+    if (paymentMethod === 'paystack' && pendingSession) {
+      setPlacingOrder(true);
+      try {
+        await launchAndVerifyPaystack(pendingSession);
+      } catch (err: any) {
+        Alert.alert('Paystack Error', err?.message || 'Unable to open Paystack checkout.');
+      } finally {
+        setPlacingOrder(false);
+        setStatusMessage('');
+      }
+      return;
+    }
+
     const checkoutItems = cart.filter((item) => item.selected !== false);
     if (checkoutItems.length === 0) {
       Alert.alert('No Items Selected', 'Please select at least one item from your cart before proceeding.');
       return;
     }
 
+    if (!user?.email) {
+      Alert.alert('Sign In Required', 'Please log in to your ShopEasy customer account to place an order.');
+      router.push('/(auth)/login');
+      return;
+    }
+
     setPlacingOrder(true);
+    setStatusMessage('Creating your order...');
 
     try {
       const orderItems = checkoutItems.map((item) => ({
@@ -67,7 +222,7 @@ export default function CheckoutScreen() {
 
       const paymentLabel =
         paymentMethod === 'paystack'
-          ? 'Paystack (Card / USSD)'
+          ? 'Paystack'
           : paymentMethod === 'bank_transfer'
           ? 'Direct Bank Transfer'
           : 'Cash on Delivery';
@@ -78,24 +233,57 @@ export default function CheckoutScreen() {
         deliveryFee,
         discount: discountAmount,
         total: finalTotal,
-        status: 'Processing',
+        status: 'Pending',
         deliveryAddress: `${activeAddress.street}, ${activeAddress.city}, ${activeAddress.state}`,
+        deliveryMethod,
         paymentMethod: paymentLabel,
+        customerName: user.name,
+        customerPhone: user.phone,
+        city: activeAddress.city,
+        state: activeAddress.state,
       });
 
+      if (paymentMethod === 'paystack') {
+        setStatusMessage('Initializing Paystack checkout...');
+        const appRedirectUrl = Linking.createURL('/checkout/success');
+        const paystackInit = await initializePaystackPaymentAPI(
+          placedOrder.mongoId || placedOrder.id,
+          appRedirectUrl
+        );
+
+        const session: PendingPaystackSession = {
+          orderId: placedOrder.id,
+          mongoId: placedOrder.mongoId || placedOrder.id,
+          total: placedOrder.total,
+          reference: paystackInit.reference,
+          authorizationUrl: paystackInit.authorizationUrl,
+        };
+
+        await launchAndVerifyPaystack(session);
+        return;
+      }
+
+      // Non-Paystack methods (Direct Bank Transfer / Cash on Delivery)
       clearCart();
+      await refreshOrders();
 
       router.replace({
         pathname: '/checkout/success',
         params: {
           orderId: placedOrder.id,
           total: `${placedOrder.total}`,
+          paymentMethod: paymentLabel,
+          paymentStatus: 'Pending',
         },
       });
-    } catch {
-      Alert.alert('Error', 'Unable to complete order. Please try again.');
+    } catch (err: any) {
+      Alert.alert(
+        'Checkout Error',
+        err?.message || 'Unable to complete checkout. Please check your connection and try again.'
+      );
     } finally {
       setPlacingOrder(false);
+      setStatusMessage('');
     }
   };
 
@@ -107,6 +295,37 @@ export default function CheckoutScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
+        {/* Pending Paystack Payment Recovery Banner */}
+        {pendingSession && (
+          <View style={styles.pendingBanner}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+              <Ionicons name="time-outline" size={20} color={Colors.primary} />
+              <Text style={styles.pendingBannerTitle}>
+                Pending Payment for #{pendingSession.orderId}
+              </Text>
+            </View>
+            <Text style={styles.pendingBannerSub}>
+              Ref: {pendingSession.reference}. Complete your Paystack payment or tap Verify if you already paid.
+            </Text>
+            <View style={styles.pendingBannerActions}>
+              <TouchableOpacity
+                style={styles.pendingPrimaryBtn}
+                onPress={handlePlaceOrder}
+                disabled={placingOrder}
+              >
+                <Text style={styles.pendingPrimaryText}>Resume Paystack</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.pendingSecondaryBtn}
+                onPress={handleVerifyPending}
+                disabled={placingOrder}
+              >
+                <Text style={styles.pendingSecondaryText}>Verify Payment</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
         {/* Delivery Address Card */}
         <View style={styles.sectionCard}>
           <View style={styles.sectionHeader}>
@@ -128,7 +347,9 @@ export default function CheckoutScreen() {
             <Text style={styles.addressCity}>
               {activeAddress.city}, {activeAddress.state}
             </Text>
-            <Text style={styles.addressPhone}>Phone: {user?.phone || '+234 812 345 6789'}</Text>
+            {Boolean(user?.phone) && (
+              <Text style={styles.addressPhone}>Phone: {user?.phone}</Text>
+            )}
           </View>
         </View>
 
@@ -212,6 +433,14 @@ export default function CheckoutScreen() {
               <Ionicons name="wallet-outline" size={20} color={Colors.primary} />
               <Text style={styles.sectionTitle}>Payment Method</Text>
             </View>
+            {paystackMode && paystackMode !== 'unconfigured' && (
+              <View style={styles.secureTag}>
+                <Ionicons name="shield-checkmark" size={12} color={Colors.success} />
+                <Text style={styles.secureTagText}>
+                  {paystackMode === 'live' ? 'Paystack Live' : 'Paystack Test'}
+                </Text>
+              </View>
+            )}
           </View>
 
           {/* Paystack Option */}
@@ -228,12 +457,12 @@ export default function CheckoutScreen() {
             </View>
             <View style={{ flex: 1, marginLeft: 10 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Text style={styles.methodTitle}>Paystack Payment</Text>
+                <Text style={styles.methodTitle}>Pay with Paystack</Text>
                 <View style={styles.paystackPill}>
                   <Text style={styles.paystackPillText}>RECOMMENDED</Text>
                 </View>
               </View>
-              <Text style={styles.methodSubtitle}>Debit Card, USSD, Bank Account</Text>
+              <Text style={styles.methodSubtitle}>Card, Bank Transfer, USSD, Apple Pay</Text>
             </View>
             <Ionicons name="card" size={22} color={Colors.primary} />
           </TouchableOpacity>
@@ -316,6 +545,14 @@ export default function CheckoutScreen() {
         </View>
       </ScrollView>
 
+      {/* Processing Status Bar */}
+      {Boolean(statusMessage) && (
+        <View style={styles.statusToast}>
+          <ActivityIndicator size="small" color={Colors.primary} />
+          <Text style={styles.statusToastText}>{statusMessage}</Text>
+        </View>
+      )}
+
       {/* Place Order Bar */}
       <View style={styles.bottomBar}>
         <View style={styles.bottomPriceCol}>
@@ -324,10 +561,22 @@ export default function CheckoutScreen() {
         </View>
 
         <CustomButton
-          title="Place Order"
+          title={
+            paymentMethod === 'paystack'
+              ? pendingSession
+                ? 'Resume Paystack'
+                : 'Pay with Paystack'
+              : 'Place Order'
+          }
           onPress={handlePlaceOrder}
           loading={placingOrder}
-          icon={<Ionicons name="checkmark-circle" size={18} color={Colors.white} />}
+          icon={
+            <Ionicons
+              name={paymentMethod === 'paystack' ? 'lock-closed' : 'checkmark-circle'}
+              size={18}
+              color={Colors.white}
+            />
+          }
           style={styles.placeOrderButton}
         />
       </View>
@@ -344,6 +593,54 @@ const styles = StyleSheet.create({
     padding: 16,
     paddingBottom: 24,
     gap: 14,
+  },
+  pendingBanner: {
+    backgroundColor: Colors.lightPurple,
+    borderRadius: 18,
+    padding: 16,
+    borderWidth: 1.5,
+    borderColor: Colors.primary,
+  },
+  pendingBannerTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: Colors.primaryText,
+  },
+  pendingBannerSub: {
+    fontSize: 12,
+    color: Colors.secondaryText,
+    lineHeight: 18,
+    marginBottom: 12,
+  },
+  pendingBannerActions: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  pendingPrimaryBtn: {
+    flex: 1,
+    backgroundColor: Colors.primary,
+    paddingVertical: 10,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  pendingPrimaryText: {
+    color: Colors.white,
+    fontWeight: '700',
+    fontSize: 12,
+  },
+  pendingSecondaryBtn: {
+    flex: 1,
+    backgroundColor: Colors.white,
+    paddingVertical: 10,
+    borderRadius: 12,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: Colors.primary,
+  },
+  pendingSecondaryText: {
+    color: Colors.primary,
+    fontWeight: '700',
+    fontSize: 12,
   },
   sectionCard: {
     backgroundColor: Colors.white,
@@ -372,6 +669,20 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: Colors.primary,
+  },
+  secureTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Colors.successLight,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  secureTagText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: Colors.success,
   },
   addressBox: {
     backgroundColor: Colors.inputBackground,
@@ -529,6 +840,22 @@ const styles = StyleSheet.create({
   totalValue: {
     fontSize: 18,
     fontWeight: '900',
+    color: Colors.primary,
+  },
+  statusToast: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: Colors.lightPurple,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+  },
+  statusToastText: {
+    fontSize: 12,
+    fontWeight: '700',
     color: Colors.primary,
   },
   bottomBar: {

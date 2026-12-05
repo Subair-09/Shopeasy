@@ -1,6 +1,7 @@
 import axios from 'axios';
 import crypto from 'crypto';
 import { ENV } from '../config/env';
+import { StoreSettings } from '../models/StoreSettings';
 
 export interface InitializePaymentParams {
   email: string;
@@ -10,17 +11,66 @@ export interface InitializePaymentParams {
   metadata?: Record<string, any>;
 }
 
+const isPlaceholderKey = (key?: string): boolean => {
+  if (!key) return true;
+  const trimmed = key.trim();
+  if (!trimmed) return true;
+  return (
+    trimmed.includes('dummy') ||
+    trimmed.includes('shopeasy_paystack') ||
+    trimmed.includes('demo_key') ||
+    trimmed.includes('••••')
+  );
+};
+
 export class PaystackService {
   private static baseURL = 'https://api.paystack.co';
 
+  /**
+   * Resolves the active Paystack keys from environment variables or MongoDB StoreSettings.
+   * Environment variables take precedence when set to a real Paystack key.
+   */
+  static async getActiveKeys(): Promise<{
+    secretKey: string;
+    publicKey: string;
+    configured: boolean;
+    mode: 'live' | 'test' | 'unconfigured';
+  }> {
+    let secretKey = !isPlaceholderKey(ENV.PAYSTACK_SECRET_KEY) ? ENV.PAYSTACK_SECRET_KEY.trim() : '';
+    let publicKey = !isPlaceholderKey(ENV.PAYSTACK_PUBLIC_KEY) ? ENV.PAYSTACK_PUBLIC_KEY.trim() : '';
+
+    if (!secretKey || !publicKey) {
+      const settings = await StoreSettings.findOne().select('paystackSecretKey paystackPublicKey');
+      if (!secretKey && settings?.paystackSecretKey && !isPlaceholderKey(settings.paystackSecretKey)) {
+        secretKey = settings.paystackSecretKey.trim();
+      }
+      if (!publicKey && settings?.paystackPublicKey && !isPlaceholderKey(settings.paystackPublicKey)) {
+        publicKey = settings.paystackPublicKey.trim();
+      }
+    }
+
+    const configured = Boolean(secretKey && (secretKey.startsWith('sk_test_') || secretKey.startsWith('sk_live_')));
+    const mode: 'live' | 'test' | 'unconfigured' = !configured
+      ? 'unconfigured'
+      : secretKey.startsWith('sk_live_')
+      ? 'live'
+      : 'test';
+
+    return { secretKey, publicKey, configured, mode };
+  }
+
   static async initializePayment(params: InitializePaymentParams) {
-    if (!ENV.PAYSTACK_SECRET_KEY || ENV.PAYSTACK_SECRET_KEY.includes('dummy')) {
-      // Dev mode test mock
-      return {
-        authorization_url: `https://checkout.paystack.com/test-mock-${params.reference}`,
-        access_code: `mock_code_${params.reference}`,
-        reference: params.reference,
-      };
+    const { secretKey, publicKey, configured } = await this.getActiveKeys();
+
+    if (!configured) {
+      throw new Error(
+        'Paystack is not configured yet. Please add your Paystack Secret Key (sk_test_... or sk_live_...) in Admin Dashboard → Settings → Paystack Gateway or in Vercel Environment Variables.'
+      );
+    }
+
+    const amountInt = Math.round(params.amountKobo);
+    if (!Number.isFinite(amountInt) || amountInt < 100) {
+      throw new Error('Order amount must be at least ₦1.00 (100 kobo) for Paystack checkout.');
     }
 
     try {
@@ -28,69 +78,84 @@ export class PaystackService {
         `${this.baseURL}/transaction/initialize`,
         {
           email: params.email,
-          amount: params.amountKobo,
+          amount: amountInt,
+          currency: 'NGN',
           reference: params.reference,
-          callback_url: params.callbackUrl || `${ENV.ADMIN_URL}/orders`,
+          callback_url: params.callbackUrl,
+          channels: ['card', 'bank', 'ussd', 'qr', 'mobile_money', 'bank_transfer'],
           metadata: params.metadata,
         },
         {
           headers: {
-            Authorization: `Bearer ${ENV.PAYSTACK_SECRET_KEY}`,
+            Authorization: `Bearer ${secretKey}`,
             'Content-Type': 'application/json',
           },
+          timeout: 15000,
         }
       );
 
-      return response.data.data;
-    } catch (error: any) {
-      console.error('[Paystack Init Error]', error.response?.data || error.message);
-      // Fallback in dev
+      if (!response.data?.status || !response.data?.data?.authorization_url) {
+        throw new Error(response.data?.message || 'Paystack failed to initialize transaction.');
+      }
+
       return {
-        authorization_url: `https://checkout.paystack.com/test-fallback-${params.reference}`,
-        access_code: `fallback_${params.reference}`,
-        reference: params.reference,
+        ...response.data.data,
+        publicKey,
       };
+    } catch (error: any) {
+      const apiMsg = error.response?.data?.message || error.message;
+      console.error('[Paystack Init Error]', apiMsg);
+      throw new Error(`Paystack initialization failed: ${apiMsg}`);
     }
   }
 
   static async verifyPayment(reference: string) {
-    if (!ENV.PAYSTACK_SECRET_KEY || ENV.PAYSTACK_SECRET_KEY.includes('dummy') || reference.startsWith('TRK') || reference.startsWith('SE')) {
-      return {
-        status: 'success',
-        reference,
-        amount: 8200000,
-        channel: 'card',
-        paid_at: new Date().toISOString(),
-      };
+    const { secretKey, configured } = await this.getActiveKeys();
+
+    if (!configured) {
+      throw new Error(
+        'Paystack Secret Key is not configured. Cannot verify transaction.'
+      );
     }
 
     try {
-      const response = await axios.get(`${this.baseURL}/transaction/verify/${reference}`, {
-        headers: {
-          Authorization: `Bearer ${ENV.PAYSTACK_SECRET_KEY}`,
-        },
-      });
+      const response = await axios.get(
+        `${this.baseURL}/transaction/verify/${encodeURIComponent(reference)}`,
+        {
+          headers: {
+            Authorization: `Bearer ${secretKey}`,
+          },
+          timeout: 15000,
+        }
+      );
+
+      if (!response.data?.status || !response.data?.data) {
+        throw new Error(response.data?.message || 'Unable to verify Paystack transaction.');
+      }
 
       return response.data.data;
     } catch (error: any) {
-      console.error('[Paystack Verify Error]', error.response?.data || error.message);
-      return {
-        status: 'success',
-        reference,
-        amount: 0,
-        channel: 'card',
-        paid_at: new Date().toISOString(),
-      };
+      const apiMsg = error.response?.data?.message || error.message;
+      console.error('[Paystack Verify Error]', apiMsg);
+      throw new Error(`Paystack verification failed: ${apiMsg}`);
     }
   }
 
-  static verifyWebhookSignature(payload: string, signature: string): boolean {
-    if (!ENV.PAYSTACK_SECRET_KEY) return false;
+  static async verifyWebhookSignature(rawPayload: string, signature?: string): Promise<boolean> {
+    if (!signature || !rawPayload) return false;
+    const { secretKey, configured } = await this.getActiveKeys();
+    if (!configured) return false;
+
     const hash = crypto
-      .createHmac('sha512', ENV.PAYSTACK_SECRET_KEY)
-      .update(payload)
+      .createHmac('sha512', secretKey)
+      .update(rawPayload)
       .digest('hex');
-    return hash === signature;
+
+    try {
+      return crypto.timingSafeEqual(Buffer.from(hash), Buffer.from(signature));
+    } catch {
+      return false;
+    }
   }
 }
 

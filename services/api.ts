@@ -387,8 +387,13 @@ export const createCustomerOrderAPI = async (orderPayload: {
   discount: number;
   total: number;
   deliveryAddress: string;
+  deliveryMethod?: 'standard' | 'express';
   paymentMethod: string;
   promoCode?: string;
+  customerName?: string;
+  customerPhone?: string;
+  city?: string;
+  state?: string;
 }): Promise<any> => {
   const backendPayload = {
     items: orderPayload.items.map((it) => ({
@@ -402,15 +407,16 @@ export const createCustomerOrderAPI = async (orderPayload: {
       selectedSize: it.selectedSize,
     })),
     shippingAddress: {
-      fullName: 'Customer',
-      phone: '+234 800 000 0000',
+      fullName: orderPayload.customerName || 'Customer',
+      phone: orderPayload.customerPhone || '',
       street: orderPayload.deliveryAddress,
       addressLine1: orderPayload.deliveryAddress,
-      city: 'Lagos',
-      state: 'Lagos State',
+      city: orderPayload.city || 'Lagos',
+      state: orderPayload.state || 'Lagos State',
       postalCode: '100001',
       country: 'Nigeria',
     },
+    deliveryMethod: orderPayload.deliveryMethod || 'standard',
     paymentMethod: orderPayload.paymentMethod,
     subtotalKobo: Math.round(orderPayload.subtotal * 100),
     shippingFeeKobo: Math.round(orderPayload.deliveryFee * 100),
@@ -432,6 +438,7 @@ export const fetchCustomerOrdersAPI = async (): Promise<Order[] | null> => {
     if (json?.data?.orders && Array.isArray(json.data.orders)) {
       return json.data.orders.map((o: any) => ({
         id: o.orderId || o.orderNumber || o._id,
+        mongoId: o._id,
         date: new Date(o.createdAt).toLocaleDateString('en-US', {
           month: 'short',
           day: 'numeric',
@@ -443,6 +450,8 @@ export const fetchCustomerOrdersAPI = async (): Promise<Order[] | null> => {
           ? o.shippingAddress
           : `${o.shippingAddress?.street || o.shippingAddress?.addressLine1 || ''}, ${o.shippingAddress?.city || ''}`,
         paymentMethod: o.paymentMethod || 'Paystack',
+        paymentStatus: o.paymentStatus || 'Pending',
+        paymentReference: o.paymentReference,
         subtotal: Math.round((o.subtotalKobo || 0) / 100),
         deliveryFee: Math.round((o.shippingFeeKobo || o.deliveryFeeKobo || 0) / 100),
         discount: Math.round((o.discountKobo || 0) / 100),
@@ -536,25 +545,63 @@ export const fetchSupportTicketsAPI = async (): Promise<any[] | null> => {
   }
 };
 
-export const initializePaystackPaymentAPI = async (orderId: string): Promise<{ authorizationUrl: string; reference: string } | null> => {
+export const fetchPaystackConfigAPI = async (): Promise<{
+  configured: boolean;
+  mode: 'live' | 'test' | 'unconfigured';
+  publicKey: string;
+} | null> => {
   try {
-    const json = await request('/payments/initialize', {
-      method: 'POST',
-      body: JSON.stringify({ orderId }),
-    });
+    const json = await request('/payments/config');
     return json?.data || null;
   } catch {
     return null;
   }
 };
 
-export const verifyPaystackPaymentAPI = async (reference: string): Promise<any> => {
-  try {
-    const json = await request(`/payments/verify/${reference}`);
-    return json?.data || null;
-  } catch {
-    return null;
+export const initializePaystackPaymentAPI = async (
+  orderId: string,
+  callbackUrl?: string
+): Promise<{
+  authorizationUrl: string;
+  accessCode: string;
+  reference: string;
+  amountKobo: number;
+  publicKey?: string;
+}> => {
+  const json = await request('/payments/initialize', {
+    method: 'POST',
+    body: JSON.stringify({ orderId, callbackUrl }),
+  });
+  if (!json?.success || !json?.data?.authorizationUrl) {
+    throw new Error(json?.message || 'Unable to initialize Paystack checkout.');
   }
+  return json.data;
+};
+
+export const verifyPaystackPaymentAPI = async (
+  reference: string
+): Promise<{
+  success: boolean;
+  paid: boolean;
+  status: string;
+  message?: string;
+  data?: {
+    reference: string;
+    status: string;
+    channel?: string;
+    amountNaira?: number;
+    paidAt?: string;
+    order?: any;
+  };
+}> => {
+  const json = await request(`/payments/verify/${encodeURIComponent(reference)}`);
+  return {
+    success: Boolean(json?.success),
+    paid: Boolean(json?.paid || json?.data?.status === 'success'),
+    status: json?.status || json?.data?.status || 'pending',
+    message: json?.message,
+    data: json?.data,
+  };
 };
 
 // ==========================================

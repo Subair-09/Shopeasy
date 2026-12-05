@@ -1,20 +1,28 @@
 import { Router } from 'express';
 import {
+  getPaystackConfig,
   initializeOrderPayment,
   verifyOrderPayment,
+  paystackCallbackHandler,
   paystackWebhookHandler,
 } from '../controllers/paymentController';
 import { authenticateCustomer } from '../middleware/auth';
 
 const router = Router();
 
-// Webhook endpoint (called directly by Paystack)
+// Public config status (no secrets exposed)
+router.get('/config', getPaystackConfig);
+
+// Paystack browser callback redirect (deep-links back to Expo mobile app)
+router.get('/callback', paystackCallbackHandler);
+
+// Webhook endpoint (called directly by Paystack with x-paystack-signature)
 router.post('/webhook/paystack', paystackWebhookHandler);
 
-// Verification endpoint (can be public or authenticated)
+// Verification endpoint
 router.get('/verify/:reference', verifyOrderPayment);
 
-// Initialization endpoint (requires customer auth)
+// Initialization endpoint (requires authenticated customer)
 router.post('/initialize', authenticateCustomer, initializeOrderPayment);
 
 export default router;

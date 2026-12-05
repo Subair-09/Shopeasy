@@ -12,7 +12,9 @@ export const customerCreateOrder = async (req: any, res: Response): Promise<void
       items,
       shippingAddress,
       paymentMethod = 'Paystack',
+      deliveryMethod = 'standard',
       promoCode,
+      discountKobo: clientDiscountKobo,
     } = req.body;
 
     if (!items || items.length === 0) {
@@ -65,10 +67,18 @@ export const customerCreateOrder = async (req: any, res: Response): Promise<void
       await product.save();
     }
 
-    const shippingFeeKobo = subtotalKobo > 5000000 ? 0 : 200000;
-    const taxKobo = Math.round(subtotalKobo * 0.075);
-    const discountKobo = 0;
-    const totalKobo = subtotalKobo + shippingFeeKobo + taxKobo - discountKobo;
+    const shippingFeeKobo =
+      deliveryMethod === 'express'
+        ? 500000 // ₦5,000 express
+        : subtotalKobo >= 8000000
+        ? 0
+        : 250000; // ₦2,500 standard (free >= ₦80,000)
+    const taxKobo = 0;
+    const discountKobo =
+      typeof clientDiscountKobo === 'number' && clientDiscountKobo > 0
+        ? Math.min(Math.round(clientDiscountKobo), subtotalKobo)
+        : 0;
+    const totalKobo = Math.max(100, subtotalKobo + shippingFeeKobo + taxKobo - discountKobo);
 
     // Generate unique order number (format e.g. SE250726001)
     const dateStr = new Date().toISOString().slice(2, 10).replace(/-/g, '');

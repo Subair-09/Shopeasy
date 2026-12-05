@@ -3,9 +3,18 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Order } from '../types';
 import { createCustomerOrderAPI, fetchCustomerOrdersAPI, cancelCustomerOrderAPI } from '../services/api';
 
+export interface PlaceOrderInput extends Omit<Order, 'id' | 'date' | 'trackingNumber'> {
+  deliveryMethod?: 'standard' | 'express';
+  promoCode?: string;
+  customerName?: string;
+  customerPhone?: string;
+  city?: string;
+  state?: string;
+}
+
 interface OrdersContextType {
   orders: Order[];
-  placeOrder: (orderData: Omit<Order, 'id' | 'date' | 'trackingNumber'>) => Promise<Order>;
+  placeOrder: (orderData: PlaceOrderInput) => Promise<Order>;
   getOrderById: (id: string) => Order | undefined;
   cancelOrder: (orderId: string, reason?: string) => Promise<boolean>;
   refreshOrders: () => Promise<void>;
@@ -50,45 +59,51 @@ export const OrdersProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     await loadOrders();
   };
 
-  const placeOrder = async (
-    orderData: Omit<Order, 'id' | 'date' | 'trackingNumber'>
-  ): Promise<Order> => {
-    const randomDigits = Math.floor(100000000 + Math.random() * 900000000);
+  const placeOrder = async (orderData: PlaceOrderInput): Promise<Order> => {
     const dateStr = new Date().toLocaleDateString('en-US', {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
     });
-    let newOrder: Order = {
-      ...orderData,
-      id: `SE${randomDigits}`,
+
+    // Persist directly to MongoDB backend (authoritative source of truth)
+    const liveOrder = await createCustomerOrderAPI({
+      items: orderData.items,
+      subtotal: orderData.subtotal,
+      deliveryFee: orderData.deliveryFee,
+      discount: orderData.discount,
+      total: orderData.total,
+      deliveryAddress: orderData.deliveryAddress,
+      deliveryMethod: orderData.deliveryMethod,
+      paymentMethod: orderData.paymentMethod,
+      promoCode: orderData.promoCode,
+      customerName: orderData.customerName,
+      customerPhone: orderData.customerPhone,
+      city: orderData.city,
+      state: orderData.state,
+    });
+
+    if (!liveOrder) {
+      throw new Error('Order could not be created on the server. Please try again.');
+    }
+
+    const newOrder: Order = {
+      id: liveOrder.orderId || liveOrder.orderNumber || liveOrder._id,
+      mongoId: liveOrder._id,
       date: dateStr,
-      trackingNumber: `TRK-${randomDigits}`,
+      items: orderData.items,
+      subtotal: Math.round((liveOrder.subtotalKobo ?? orderData.subtotal * 100) / 100),
+      deliveryFee: Math.round((liveOrder.shippingFeeKobo ?? orderData.deliveryFee * 100) / 100),
+      discount: Math.round((liveOrder.discountKobo ?? orderData.discount * 100) / 100),
+      total: Math.round((liveOrder.totalKobo ?? orderData.total * 100) / 100),
+      status: liveOrder.orderStatus || 'Pending',
+      deliveryAddress: orderData.deliveryAddress,
+      paymentMethod: liveOrder.paymentMethod || orderData.paymentMethod,
+      paymentStatus: liveOrder.paymentStatus || 'Pending',
+      paymentReference: liveOrder.paymentReference,
+      trackingNumber: liveOrder.trackingNumber || `TRK-${liveOrder.orderNumber || Date.now()}`,
       estimatedDelivery: 'Estimated 2-3 business days',
     };
-
-    // Save directly to MongoDB backend
-    try {
-      const liveOrder = await createCustomerOrderAPI({
-        items: orderData.items,
-        subtotal: orderData.subtotal,
-        deliveryFee: orderData.deliveryFee,
-        discount: orderData.discount,
-        total: orderData.total,
-        deliveryAddress: orderData.deliveryAddress,
-        paymentMethod: orderData.paymentMethod,
-      });
-
-      if (liveOrder) {
-        newOrder = {
-          ...newOrder,
-          id: liveOrder.orderId || liveOrder.orderNumber || newOrder.id,
-          trackingNumber: liveOrder.trackingNumber || newOrder.trackingNumber,
-        };
-      }
-    } catch (e) {
-      // Continues locally
-    }
 
     setOrders((prev) => {
       const updated = [newOrder, ...prev];
@@ -103,7 +118,7 @@ export const OrdersProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     try {
       await cancelCustomerOrderAPI(orderId, reason);
       setOrders((prev) =>
-        prev.map((o) => (o.id === orderId ? { ...o, status: 'Cancelled' as const } : o))
+        prev.map((o) => (o.id === orderId || o.mongoId === orderId ? { ...o, status: 'Cancelled' as const } : o))
       );
       return true;
     } catch {
@@ -112,7 +127,7 @@ export const OrdersProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   };
 
   const getOrderById = (id: string) => {
-    return orders.find((o) => o.id === id);
+    return orders.find((o) => o.id === id || o.mongoId === id);
   };
 
   return (

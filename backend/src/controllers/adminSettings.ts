@@ -3,6 +3,7 @@ import { StoreSettings } from '../models/StoreSettings';
 import { Promotion } from '../models/Promotion';
 import { AuditLog } from '../models/AuditLog';
 import { recordAuditLog } from '../utils/audit';
+import { PaystackService } from '../services/paystack';
 
 export const adminGetSettings = async (_req: Request, res: Response): Promise<void> => {
   try {
@@ -11,17 +12,29 @@ export const adminGetSettings = async (_req: Request, res: Response): Promise<vo
       settings = await StoreSettings.create({
         storeName: 'ShopEasy',
         tagline: 'Shop Smart. Live Better.',
+        contactEmail: 'support@shopeasy.com',
+        contactPhone: '+234 800 SHOPEASY',
         supportEmail: 'support@shopeasy.com',
         supportPhone: '+234 800 SHOPEASY',
         currency: 'NGN',
         currencySymbol: '₦',
-        standardShippingFeeKobo: 200000, // ₦2,000
-        freeShippingThresholdKobo: 5000000, // ₦50,000
-        taxPercentage: 7.5,
+        deliveryFeeKobo: 250000,
+        standardShippingFeeKobo: 250000,
+        freeDeliveryThresholdKobo: 8000000,
+        freeShippingThresholdKobo: 8000000,
+        taxPercentage: 0,
       });
     }
 
-    res.json({ success: true, data: { settings } });
+    const paystack = await PaystackService.getActiveKeys();
+    const settingsObj: any = settings.toObject();
+    // Never leak raw secret key to admin client — return masked indicator & status
+    settingsObj.paystackSecretKey = paystack.configured ? '••••••••••••••••••••••••••••••••' : '';
+    settingsObj.paystackPublicKey = paystack.publicKey || settingsObj.paystackPublicKey || '';
+    settingsObj.paystackConfigured = paystack.configured;
+    settingsObj.paystackMode = paystack.mode;
+
+    res.json({ success: true, data: { settings: settingsObj } });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -29,11 +42,35 @@ export const adminGetSettings = async (_req: Request, res: Response): Promise<vo
 
 export const adminUpdateSettings = async (req: any, res: Response): Promise<void> => {
   try {
+    const payload = { ...req.body };
+
+    // Do not overwrite saved secret key with masked dots
+    if (
+      typeof payload.paystackSecretKey === 'string' &&
+      (payload.paystackSecretKey.includes('••••') || payload.paystackSecretKey.trim() === '')
+    ) {
+      delete payload.paystackSecretKey;
+    }
+
+    // Keep legacy & canonical shipping fields synchronized
+    if (payload.standardShippingFeeKobo !== undefined) {
+      payload.deliveryFeeKobo = payload.standardShippingFeeKobo;
+    }
+    if (payload.freeShippingThresholdKobo !== undefined) {
+      payload.freeDeliveryThresholdKobo = payload.freeShippingThresholdKobo;
+    }
+    if (payload.supportEmail !== undefined) {
+      payload.contactEmail = payload.supportEmail;
+    }
+    if (payload.supportPhone !== undefined) {
+      payload.contactPhone = payload.supportPhone;
+    }
+
     let settings = await StoreSettings.findOne();
     if (!settings) {
-      settings = new StoreSettings(req.body);
+      settings = new StoreSettings(payload);
     } else {
-      Object.assign(settings, req.body);
+      Object.assign(settings, payload);
     }
 
     await settings.save();
@@ -43,13 +80,20 @@ export const adminUpdateSettings = async (req: any, res: Response): Promise<void
       adminEmail: req.admin?.email,
       action: 'Update Store Settings',
       targetResource: 'StoreSettings',
-      description: 'Updated store configuration and settings',
+      description: 'Updated store configuration and payment settings',
     });
+
+    const paystack = await PaystackService.getActiveKeys();
+    const settingsObj: any = settings.toObject();
+    settingsObj.paystackSecretKey = paystack.configured ? '••••••••••••••••••••••••••••••••' : '';
+    settingsObj.paystackPublicKey = paystack.publicKey || settingsObj.paystackPublicKey || '';
+    settingsObj.paystackConfigured = paystack.configured;
+    settingsObj.paystackMode = paystack.mode;
 
     res.json({
       success: true,
       message: 'Store settings updated successfully',
-      data: { settings },
+      data: { settings: settingsObj },
     });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });
