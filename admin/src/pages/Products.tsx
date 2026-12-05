@@ -24,6 +24,7 @@ import { apiClient } from '../services/api';
 
 export const Products: React.FC = () => {
   const [products, setProducts] = useState<any[]>([]);
+  const [categories, setCategories] = useState<any[]>([]);
   const [metrics, setMetrics] = useState<{
     totalProducts: number;
     activeProducts: number;
@@ -55,6 +56,17 @@ export const Products: React.FC = () => {
   useEffect(() => {
     fetchProducts();
   }, [categoryFilter, statusFilter, sortBy]);
+
+  useEffect(() => {
+    apiClient
+      .get('/categories')
+      .then((res) => {
+        if (res.data?.success && res.data?.data?.categories) {
+          setCategories(res.data.data.categories);
+        }
+      })
+      .catch(() => setCategories([]));
+  }, []);
 
   const fetchProducts = async () => {
     setLoading(true);
@@ -333,12 +345,11 @@ export const Products: React.FC = () => {
             className="bg-[#F7F7FC] border border-[#E8E7F0] rounded-xl px-3 py-2 text-[#15152D] font-semibold focus:outline-none"
           >
             <option>All Categories</option>
-            <option>Accessories</option>
-            <option>Shoes</option>
-            <option>Fashion</option>
-            <option>Beauty</option>
-            <option>Home</option>
-            <option>Electronics</option>
+            {categories.map((cat) => (
+              <option key={cat._id || cat.slug} value={cat.slug}>
+                {cat.name}
+              </option>
+            ))}
           </select>
 
           <select
@@ -554,19 +565,31 @@ export const Products: React.FC = () => {
                 </div>
                 <div>
                   <label className="block text-[#15152D] mb-1">Category</label>
-                  <select
-                    value={formData.category}
-                    onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                    className="w-full bg-[#F7F7FC] rounded-xl px-3.5 py-2.5 border border-[#E8E7F0]"
-                  >
-                    <option value="accessories">Accessories</option>
-                    <option value="shoes">Shoes</option>
-                    <option value="fashion">Fashion</option>
-                    <option value="beauty">Beauty</option>
-                    <option value="home">Home</option>
-                    <option value="electronics">Electronics</option>
-                    <option value="phones">Phones</option>
-                  </select>
+                  {categories.length > 0 ? (
+                    <select
+                      value={formData.category}
+                      onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                      className="w-full bg-[#F7F7FC] rounded-xl px-3.5 py-2.5 border border-[#E8E7F0]"
+                    >
+                      {!categories.some((c) => c.slug === formData.category) && formData.category && (
+                        <option value={formData.category}>{formData.category}</option>
+                      )}
+                      {categories.map((cat) => (
+                        <option key={cat._id || cat.slug} value={cat.slug}>
+                          {cat.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. electronics (add categories in Categories tab)"
+                      value={formData.category}
+                      onChange={(e) => setFormData({ ...formData, category: e.target.value.toLowerCase() })}
+                      className="w-full bg-[#F7F7FC] rounded-xl px-3.5 py-2.5 border border-[#E8E7F0]"
+                    />
+                  )}
                 </div>
               </div>
 

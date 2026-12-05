@@ -52,8 +52,8 @@ export const adminCreateCategory = async (req: any, res: Response): Promise<void
     const category = await Category.create({
       name,
       slug,
-      description,
-      image: image || 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=500&auto=format&fit=crop&q=80',
+      description: description || '',
+      image: image || '',
       icon: icon || 'grid-outline',
       displayOrder: displayOrder || 0,
       productCount: 0,

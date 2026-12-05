@@ -8,14 +8,14 @@ export const adminGetOrders = async (req: Request, res: Response): Promise<void>
   try {
     const {
       page = '1',
-      limit = '10',
+      limit = '100',
       status = 'All',
       search = '',
       sortBy = 'Latest',
     } = req.query;
 
     const pageNum = parseInt(page as string, 10) || 1;
-    const limitNum = parseInt(limit as string, 10) || 10;
+    const limitNum = parseInt(limit as string, 10) || 100;
     const query: any = {};
 
     if (status && status !== 'All') {
