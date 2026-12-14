@@ -25,6 +25,8 @@ export const ENV = {
   // Resend Transactional Email (strictly via environment variable — no hardcoded fallback)
   RESEND_API_KEY: process.env.RESEND_API_KEY || '',
   EMAIL_FROM: process.env.EMAIL_FROM || 'Medicare <noreply@medicare.name.ng>',
+  // Google Maps & Places API (server-side proxy key — configure in Vercel Environment Variables)
+  GOOGLE_MAPS_API_KEY: process.env.GOOGLE_MAPS_API_KEY || '',
   FRONTEND_URL: process.env.FRONTEND_URL || 'http://localhost:5173',
   ADMIN_URL: process.env.ADMIN_URL || 'http://localhost:5173',
 };

@@ -80,6 +80,10 @@ export interface Address {
   street: string;
   city: string;
   state: string;
+  formattedAddress?: string;
+  placeId?: string;
+  latitude?: number;
+  longitude?: number;
   isDefault: boolean;
 }
 

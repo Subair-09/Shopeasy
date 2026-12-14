@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { UserProfile } from '../types';
+import { UserProfile, Address } from '../types';
 import {
   loginCustomerAPI,
   registerCustomerAPI,
@@ -10,7 +10,23 @@ import {
   fetchCustomerProfileAPI,
   updateCustomerProfileAPI,
   addCustomerAddressAPI,
+  setDefaultCustomerAddressAPI,
+  deleteCustomerAddressAPI,
 } from '../services/api';
+
+const mapBackendAddresses = (rawList: any[] = []): Address[] =>
+  (rawList || []).map((a: any, idx: number) => ({
+    id: String(a._id || a.id || `addr-${idx}`),
+    title: a.title || 'Address',
+    street: a.street || a.addressLine1 || '',
+    city: a.city || '',
+    state: a.state || '',
+    formattedAddress: a.formattedAddress || undefined,
+    placeId: a.placeId || undefined,
+    latitude: typeof a.latitude === 'number' ? a.latitude : undefined,
+    longitude: typeof a.longitude === 'number' ? a.longitude : undefined,
+    isDefault: Boolean(a.isDefault),
+  }));
 
 export interface AuthResult {
   success: boolean;
@@ -31,7 +47,19 @@ interface AuthContextType {
   resendOtp: (email: string) => Promise<{ success: boolean; message?: string; debugOtp?: string }>;
   logout: () => Promise<void>;
   updateProfile: (updatedData: Partial<UserProfile>) => Promise<void>;
-  addAddress: (addr: { title: string; street: string; city: string; state: string; isDefault?: boolean }) => Promise<void>;
+  addAddress: (addr: {
+    title: string;
+    street: string;
+    city: string;
+    state: string;
+    formattedAddress?: string;
+    placeId?: string;
+    latitude?: number;
+    longitude?: number;
+    isDefault?: boolean;
+  }) => Promise<Address | null>;
+  setDefaultAddress: (addressId: string) => Promise<void>;
+  deleteAddress: (addressId: string) => Promise<void>;
   completeOnboarding: () => Promise<void>;
   resetOnboarding: () => Promise<void>;
 }
@@ -78,16 +106,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                 phone: liveCust.phone || parsed.phone,
                 avatar: liveCust.avatar || parsed.avatar,
                 isPremium: Boolean(liveCust.isVip),
-                addresses: liveCust.addressList?.length > 0
-                  ? liveCust.addressList.map((a: any, idx: number) => ({
-                      id: a._id || `addr-${idx}`,
-                      title: a.title || 'Address',
-                      street: a.street || a.addressLine1 || '',
-                      city: a.city || '',
-                      state: a.state || '',
-                      isDefault: Boolean(a.isDefault),
-                    }))
-                  : parsed.addresses || [],
+                addresses:
+                  (liveCust.addresses || liveCust.addressList || []).length > 0
+                    ? mapBackendAddresses(liveCust.addresses || liveCust.addressList)
+                    : parsed.addresses || [],
               };
               setUser(updatedUser);
               AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(updatedUser)).catch(() => {});
@@ -132,14 +154,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
       if (liveData?.customer) {
         const cust = liveData.customer;
-        const addresses = (cust.addresses || cust.addressList || []).map((a: any, idx: number) => ({
-          id: a._id || `addr-${idx}`,
-          title: a.title || 'Address',
-          street: a.street || a.addressLine1 || '',
-          city: a.city || '',
-          state: a.state || '',
-          isDefault: Boolean(a.isDefault),
-        }));
+        const addresses = mapBackendAddresses(cust.addresses || cust.addressList || []);
 
         const loggedInUser: UserProfile = {
           id: cust._id || cust.id,
@@ -221,14 +236,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       const liveData = await verifyCustomerOtpAPI(email.trim().toLowerCase(), code.trim());
       if (liveData?.customer) {
         const cust = liveData.customer;
-        const addresses = (cust.addresses || cust.addressList || []).map((a: any, idx: number) => ({
-          id: a._id || `addr-${idx}`,
-          title: a.title || 'Address',
-          street: a.street || a.addressLine1 || '',
-          city: a.city || '',
-          state: a.state || '',
-          isDefault: Boolean(a.isDefault),
-        }));
+        const addresses = mapBackendAddresses(cust.addresses || cust.addressList || []);
 
         const verifiedUser: UserProfile = {
           id: cust._id || cust.id,
@@ -305,21 +313,98 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     street: string;
     city: string;
     state: string;
+    formattedAddress?: string;
+    placeId?: string;
+    latitude?: number;
+    longitude?: number;
     isDefault?: boolean;
-  }) => {
-    if (!user) return;
-    const newAddress = {
+  }): Promise<Address | null> => {
+    if (!user) return null;
+
+    const shouldBeDefault = Boolean(addr.isDefault) || (user.addresses || []).length === 0;
+    let savedAddress: Address = {
       id: `addr-${Date.now()}`,
-      ...addr,
-      isDefault: Boolean(addr.isDefault),
+      title: addr.title.trim() || 'Home',
+      street: addr.street.trim(),
+      city: addr.city.trim(),
+      state: addr.state.trim(),
+      formattedAddress: addr.formattedAddress,
+      placeId: addr.placeId,
+      latitude: addr.latitude,
+      longitude: addr.longitude,
+      isDefault: shouldBeDefault,
     };
-    const updatedAddresses = [...(user.addresses || []), newAddress];
-    const updatedUser = { ...user, addresses: updatedAddresses };
+
+    try {
+      const serverAddresses = await addCustomerAddressAPI({
+        ...addr,
+        isDefault: shouldBeDefault,
+      });
+      if (Array.isArray(serverAddresses) && serverAddresses.length > 0) {
+        const mapped = mapBackendAddresses(serverAddresses);
+        const updatedUser: UserProfile = { ...user, addresses: mapped };
+        setUser(updatedUser);
+        await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(updatedUser));
+        return mapped[mapped.length - 1] || savedAddress;
+      }
+    } catch {
+      // Fallback to local update if offline
+    }
+
+    const baseAddresses = shouldBeDefault
+      ? (user.addresses || []).map((a) => ({ ...a, isDefault: false }))
+      : [...(user.addresses || [])];
+    const updatedAddresses = [...baseAddresses, savedAddress];
+    const updatedUser: UserProfile = { ...user, addresses: updatedAddresses };
     setUser(updatedUser);
     await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(updatedUser));
+    return savedAddress;
+  };
+
+  const setDefaultAddress = async (addressId: string) => {
+    if (!user) return;
+    const optimistic = (user.addresses || []).map((a) => ({
+      ...a,
+      isDefault: a.id === addressId,
+    }));
+    const optimisticUser = { ...user, addresses: optimistic };
+    setUser(optimisticUser);
+    await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(optimisticUser));
+
     try {
-      await addCustomerAddressAPI(addr);
-    } catch {}
+      const serverAddresses = await setDefaultCustomerAddressAPI(addressId);
+      if (Array.isArray(serverAddresses)) {
+        const mapped = mapBackendAddresses(serverAddresses);
+        const syncedUser = { ...user, addresses: mapped };
+        setUser(syncedUser);
+        await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(syncedUser));
+      }
+    } catch {
+      // Keep local update if offline or local-only ID
+    }
+  };
+
+  const deleteAddress = async (addressId: string) => {
+    if (!user) return;
+    const filtered = (user.addresses || []).filter((a) => a.id !== addressId);
+    if (filtered.length > 0 && !filtered.some((a) => a.isDefault)) {
+      filtered[0] = { ...filtered[0], isDefault: true };
+    }
+    const optimisticUser = { ...user, addresses: filtered };
+    setUser(optimisticUser);
+    await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(optimisticUser));
+
+    try {
+      const serverAddresses = await deleteCustomerAddressAPI(addressId);
+      if (Array.isArray(serverAddresses)) {
+        const mapped = mapBackendAddresses(serverAddresses);
+        const syncedUser = { ...user, addresses: mapped };
+        setUser(syncedUser);
+        await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(syncedUser));
+      }
+    } catch {
+      // Keep local update if offline or local-only ID
+    }
   };
 
   const completeOnboarding = async () => {
@@ -346,6 +431,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         logout,
         updateProfile,
         addAddress,
+        setDefaultAddress,
+        deleteAddress,
         completeOnboarding,
         resetOnboarding,
       }}

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -8,18 +8,22 @@ import {
   Image,
   Alert,
   ActivityIndicator,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
+import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import { Ionicons } from '@expo/vector-icons';
 import Colors from '../../constants/colors';
 import { Header } from '../../components/Header';
 import { CustomButton } from '../../components/CustomButton';
+import { AddressPickerModal, PickedAddressPayload } from '../../components/AddressPickerModal';
 import { useCart } from '../../context/CartContext';
 import { useOrders } from '../../context/OrdersContext';
 import { useAuth } from '../../context/AuthContext';
+import { Address } from '../../types';
 import { formatNaira } from '../../utils/currency';
 import {
   fetchPaystackConfigAPI,
@@ -42,11 +46,13 @@ interface PendingPaystackSession {
 
 export default function CheckoutScreen() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, addAddress } = useAuth();
   const { cart, subtotal, discountAmount, appliedPromo, clearCart } = useCart();
   const { placeOrder, refreshOrders } = useOrders();
 
-  const [selectedAddressIndex] = useState<number>(0);
+  const savedAddresses = user?.addresses || [];
+  const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
+  const [addressPickerVisible, setAddressPickerVisible] = useState<boolean>(false);
   const [deliveryMethod, setDeliveryMethod] = useState<DeliveryMethod>('standard');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('paystack');
   const [placingOrder, setPlacingOrder] = useState<boolean>(false);
@@ -65,13 +71,30 @@ export default function CheckoutScreen() {
   const deliveryFee = deliveryMethod === 'standard' ? (subtotal >= 80000 ? 0 : 2500) : 5000;
   const finalTotal = Math.max(0, subtotal - discountAmount + deliveryFee);
 
-  const activeAddress = user?.addresses?.[selectedAddressIndex] || {
-    id: 'default',
-    title: 'Home',
-    street: '14 Admiralty Way, Lekki Phase 1',
-    city: 'Lagos',
-    state: 'Lagos State',
-    isDefault: true,
+  const activeAddress: Address | null = useMemo(() => {
+    if (savedAddresses.length === 0) return null;
+    if (selectedAddressId) {
+      const found = savedAddresses.find((a) => a.id === selectedAddressId);
+      if (found) return found;
+    }
+    return savedAddresses.find((a) => a.isDefault) || savedAddresses[0];
+  }, [savedAddresses, selectedAddressId]);
+
+  const handleConfirmPickedAddress = async (picked: PickedAddressPayload) => {
+    const saved = await addAddress({
+      title: picked.title,
+      street: picked.street,
+      city: picked.city,
+      state: picked.state,
+      formattedAddress: picked.formattedAddress,
+      placeId: picked.placeId,
+      latitude: picked.latitude,
+      longitude: picked.longitude,
+      isDefault: true,
+    });
+    if (saved) {
+      setSelectedAddressId(saved.id);
+    }
   };
 
   const launchAndVerifyPaystack = async (session: PendingPaystackSession) => {
@@ -206,6 +229,18 @@ export default function CheckoutScreen() {
       return;
     }
 
+    if (!activeAddress || !activeAddress.street?.trim()) {
+      Alert.alert(
+        'Delivery Address Required',
+        'Please select your delivery address on the map before placing your order.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Select on Map', onPress: () => setAddressPickerVisible(true) },
+        ]
+      );
+      return;
+    }
+
     setPlacingOrder(true);
     setStatusMessage('Creating your order...');
 
@@ -234,7 +269,13 @@ export default function CheckoutScreen() {
         discount: discountAmount,
         total: finalTotal,
         status: 'Pending',
-        deliveryAddress: `${activeAddress.street}, ${activeAddress.city}, ${activeAddress.state}`,
+        deliveryAddress:
+          activeAddress.formattedAddress ||
+          `${activeAddress.street}, ${activeAddress.city}, ${activeAddress.state}`,
+        formattedAddress: activeAddress.formattedAddress,
+        placeId: activeAddress.placeId,
+        latitude: activeAddress.latitude,
+        longitude: activeAddress.longitude,
         deliveryMethod,
         paymentMethod: paymentLabel,
         promoCode: appliedPromo || undefined,
@@ -334,24 +375,132 @@ export default function CheckoutScreen() {
               <Ionicons name="location-outline" size={20} color={Colors.primary} />
               <Text style={styles.sectionTitle}>Delivery Address</Text>
             </View>
-            <TouchableOpacity onPress={() => router.push('/profile/addresses')}>
-              <Text style={styles.changeLink}>Change</Text>
+            <TouchableOpacity
+              onPress={() => setAddressPickerVisible(true)}
+              style={styles.mapPickTrigger}
+            >
+              <Ionicons name="map-outline" size={14} color={Colors.primary} />
+              <Text style={styles.changeLink}>
+                {activeAddress ? 'Pick on Map' : 'Add Address'}
+              </Text>
             </TouchableOpacity>
           </View>
 
-          <View style={styles.addressBox}>
-            <View style={styles.addressTop}>
-              <Text style={styles.addressTag}>{activeAddress.title}</Text>
-              <Text style={styles.contactName}>{user?.name || 'Customer'}</Text>
+          {activeAddress ? (
+            <View style={styles.addressBox}>
+              <View style={styles.addressTop}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Text style={styles.addressTag}>{activeAddress.title}</Text>
+                  {typeof activeAddress.latitude === 'number' &&
+                    typeof activeAddress.longitude === 'number' && (
+                      <View style={styles.gpsPinnedPill}>
+                        <Ionicons name="checkmark-circle" size={12} color={Colors.success} />
+                        <Text style={styles.gpsPinnedText}>GPS Pinned</Text>
+                      </View>
+                    )}
+                </View>
+                <Text style={styles.contactName}>{user?.name || 'Customer'}</Text>
+              </View>
+
+              <Text style={styles.addressStreet}>{activeAddress.street}</Text>
+              <Text style={styles.addressCity}>
+                {activeAddress.city}, {activeAddress.state}
+              </Text>
+              {Boolean(user?.phone) && (
+                <Text style={styles.addressPhone}>Phone: {user?.phone}</Text>
+              )}
+
+              {/* Mini Google Map Preview when GPS coordinates exist */}
+              {Platform.OS !== 'web' &&
+                typeof activeAddress.latitude === 'number' &&
+                typeof activeAddress.longitude === 'number' && (
+                  <TouchableOpacity
+                    activeOpacity={0.9}
+                    onPress={() => setAddressPickerVisible(true)}
+                    style={styles.miniMapWrapper}
+                  >
+                    <MapView
+                      style={styles.miniMap}
+                      provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
+                      region={{
+                        latitude: activeAddress.latitude,
+                        longitude: activeAddress.longitude,
+                        latitudeDelta: 0.005,
+                        longitudeDelta: 0.005,
+                      }}
+                      scrollEnabled={false}
+                      zoomEnabled={false}
+                      rotateEnabled={false}
+                      pitchEnabled={false}
+                      pointerEvents="none"
+                    >
+                      <Marker
+                        coordinate={{
+                          latitude: activeAddress.latitude,
+                          longitude: activeAddress.longitude,
+                        }}
+                        pinColor={Colors.primary}
+                      />
+                    </MapView>
+                  </TouchableOpacity>
+                )}
+
+              {/* Quick Switcher if customer has multiple saved addresses */}
+              {savedAddresses.length > 1 && (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.savedSwitcherRow}
+                >
+                  {savedAddresses.map((addr) => {
+                    const isSelected = addr.id === activeAddress.id;
+                    return (
+                      <TouchableOpacity
+                        key={addr.id}
+                        onPress={() => setSelectedAddressId(addr.id)}
+                        style={[
+                          styles.savedAddressPill,
+                          isSelected && styles.savedAddressPillActive,
+                        ]}
+                      >
+                        <Ionicons
+                          name={isSelected ? 'radio-button-on' : 'radio-button-off'}
+                          size={13}
+                          color={isSelected ? Colors.white : Colors.primary}
+                        />
+                        <Text
+                          style={[
+                            styles.savedAddressPillText,
+                            isSelected && styles.savedAddressPillTextActive,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {addr.title}: {addr.street}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              )}
             </View>
-            <Text style={styles.addressStreet}>{activeAddress.street}</Text>
-            <Text style={styles.addressCity}>
-              {activeAddress.city}, {activeAddress.state}
-            </Text>
-            {Boolean(user?.phone) && (
-              <Text style={styles.addressPhone}>Phone: {user?.phone}</Text>
-            )}
-          </View>
+          ) : (
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => setAddressPickerVisible(true)}
+              style={styles.emptyAddressCard}
+            >
+              <View style={styles.emptyAddressIcon}>
+                <Ionicons name="map" size={24} color={Colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.emptyAddressTitle}>Select Delivery Address</Text>
+                <Text style={styles.emptyAddressSub}>
+                  Search with Google Autocomplete or drop a pin on Google Maps
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color={Colors.primary} />
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* Delivery Method */}
@@ -581,6 +730,20 @@ export default function CheckoutScreen() {
           style={styles.placeOrderButton}
         />
       </View>
+
+      <AddressPickerModal
+        visible={addressPickerVisible}
+        onClose={() => setAddressPickerVisible(false)}
+        onConfirm={handleConfirmPickedAddress}
+        initialCoordinate={
+          activeAddress &&
+          typeof activeAddress.latitude === 'number' &&
+          typeof activeAddress.longitude === 'number'
+            ? { latitude: activeAddress.latitude, longitude: activeAddress.longitude }
+            : undefined
+        }
+        submitLabel="Use This Delivery Address"
+      />
     </SafeAreaView>
   );
 }
@@ -670,6 +833,100 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: Colors.primary,
+  },
+  mapPickTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: Colors.lightPurple,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 12,
+  },
+  gpsPinnedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: '#E8F8F0',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  gpsPinnedText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: Colors.success,
+  },
+  miniMapWrapper: {
+    marginTop: 10,
+    height: 112,
+    borderRadius: 12,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  miniMap: {
+    width: '100%',
+    height: '100%',
+  },
+  savedSwitcherRow: {
+    gap: 8,
+    marginTop: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: Colors.borderLight,
+  },
+  savedAddressPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: Colors.white,
+    borderWidth: 1,
+    borderColor: Colors.primary,
+    borderRadius: 16,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    maxWidth: 210,
+  },
+  savedAddressPillActive: {
+    backgroundColor: Colors.primary,
+  },
+  savedAddressPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.primary,
+  },
+  savedAddressPillTextActive: {
+    color: Colors.white,
+  },
+  emptyAddressCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: Colors.lightPurple,
+    borderWidth: 1.5,
+    borderColor: Colors.primary,
+    borderStyle: 'dashed',
+    borderRadius: 16,
+    padding: 14,
+  },
+  emptyAddressIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: Colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyAddressTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: Colors.primaryText,
+  },
+  emptyAddressSub: {
+    fontSize: 12,
+    color: Colors.secondaryText,
+    marginTop: 2,
   },
   secureTag: {
     flexDirection: 'row',

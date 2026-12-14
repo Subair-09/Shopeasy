@@ -5,7 +5,6 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  Modal,
   Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -13,28 +12,17 @@ import { Ionicons } from '@expo/vector-icons';
 import Colors from '../../constants/colors';
 import { Header } from '../../components/Header';
 import { CustomButton } from '../../components/CustomButton';
-import { CustomInput } from '../../components/CustomInput';
+import { AddressPickerModal, PickedAddressPayload } from '../../components/AddressPickerModal';
 import { useAuth } from '../../context/AuthContext';
-import { Address } from '../../types';
 
 export default function AddressesScreen() {
-  const { user, updateProfile } = useAuth();
-  const [modalVisible, setModalVisible] = useState<boolean>(false);
-
-  // New Address form state
-  const [title, setTitle] = useState<string>('Home');
-  const [street, setStreet] = useState<string>('');
-  const [city, setCity] = useState<string>('Lagos');
-  const [state, setState] = useState<string>('Lagos State');
+  const { user, addAddress, setDefaultAddress, deleteAddress } = useAuth();
+  const [pickerVisible, setPickerVisible] = useState<boolean>(false);
 
   const addresses = user?.addresses || [];
 
   const handleSetDefault = async (id: string) => {
-    const updated = addresses.map((addr) => ({
-      ...addr,
-      isDefault: addr.id === id,
-    }));
-    await updateProfile({ addresses: updated });
+    await setDefaultAddress(id);
   };
 
   const handleDeleteAddress = (id: string) => {
@@ -44,33 +32,24 @@ export default function AddressesScreen() {
         text: 'Delete',
         style: 'destructive',
         onPress: async () => {
-          const updated = addresses.filter((addr) => addr.id !== id);
-          await updateProfile({ addresses: updated });
+          await deleteAddress(id);
         },
       },
     ]);
   };
 
-  const handleAddAddress = async () => {
-    if (!street.trim()) {
-      Alert.alert('Required', 'Please enter your street address.');
-      return;
-    }
-
-    const newAddr: Address = {
-      id: `addr-${Date.now()}`,
-      title: title.trim(),
-      street: street.trim(),
-      city: city.trim(),
-      state: state.trim(),
-      isDefault: addresses.length === 0,
-    };
-
-    const updated = [...addresses, newAddr];
-    await updateProfile({ addresses: updated });
-
-    setStreet('');
-    setModalVisible(false);
+  const handleConfirmPickedAddress = async (picked: PickedAddressPayload) => {
+    await addAddress({
+      title: picked.title,
+      street: picked.street,
+      city: picked.city,
+      state: picked.state,
+      formattedAddress: picked.formattedAddress,
+      placeId: picked.placeId,
+      latitude: picked.latitude,
+      longitude: picked.longitude,
+      isDefault: addresses.length === 0 || picked.isDefault,
+    });
   };
 
   return (
@@ -78,7 +57,7 @@ export default function AddressesScreen() {
       <Header
         title="My Addresses"
         rightAction={
-          <TouchableOpacity onPress={() => setModalVisible(true)} style={styles.addBtn}>
+          <TouchableOpacity onPress={() => setPickerVisible(true)} style={styles.addBtn}>
             <Ionicons name="add" size={24} color={Colors.primary} />
           </TouchableOpacity>
         }
@@ -88,113 +67,89 @@ export default function AddressesScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {addresses.map((address) => (
-          <View
-            key={address.id}
-            style={[
-              styles.addressCard,
-              address.isDefault && styles.defaultAddressCard,
-            ]}
-          >
-            <View style={styles.cardHeader}>
-              <View style={styles.tagRow}>
-                <View style={styles.tagBadge}>
-                  <Text style={styles.tagText}>{address.title}</Text>
-                </View>
-                {address.isDefault && (
-                  <View style={styles.defaultBadge}>
-                    <Text style={styles.defaultBadgeText}>DEFAULT</Text>
+        {addresses.length === 0 ? (
+          <View style={styles.emptyCard}>
+            <View style={styles.emptyIconCircle}>
+              <Ionicons name="map-outline" size={34} color={Colors.primary} />
+            </View>
+            <Text style={styles.emptyTitle}>No Saved Addresses Yet</Text>
+            <Text style={styles.emptySub}>
+              Search with Google Autocomplete or drop a pin on Google Maps so deliveries reach your exact doorstep.
+            </Text>
+          </View>
+        ) : (
+          addresses.map((address) => {
+            const hasCoords =
+              typeof address.latitude === 'number' && typeof address.longitude === 'number';
+            return (
+              <View
+                key={address.id}
+                style={[
+                  styles.addressCard,
+                  address.isDefault && styles.defaultAddressCard,
+                ]}
+              >
+                <View style={styles.cardHeader}>
+                  <View style={styles.tagRow}>
+                    <View style={styles.tagBadge}>
+                      <Text style={styles.tagText}>{address.title}</Text>
+                    </View>
+                    {address.isDefault && (
+                      <View style={styles.defaultBadge}>
+                        <Text style={styles.defaultBadgeText}>DEFAULT</Text>
+                      </View>
+                    )}
+                    {hasCoords && (
+                      <View style={styles.gpsBadge}>
+                        <Ionicons name="location" size={11} color={Colors.success} />
+                        <Text style={styles.gpsBadgeText}>MAP PINNED</Text>
+                      </View>
+                    )}
                   </View>
+
+                  <TouchableOpacity
+                    onPress={() => handleDeleteAddress(address.id)}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Ionicons name="trash-outline" size={18} color={Colors.error} />
+                  </TouchableOpacity>
+                </View>
+
+                <Text style={styles.streetText}>{address.street}</Text>
+                <Text style={styles.cityText}>
+                  {address.city}, {address.state}
+                </Text>
+
+                {!address.isDefault && (
+                  <TouchableOpacity
+                    onPress={() => handleSetDefault(address.id)}
+                    style={styles.setDefaultRow}
+                  >
+                    <Ionicons name="radio-button-off" size={16} color={Colors.primary} />
+                    <Text style={styles.setDefaultText}>Set as default address</Text>
+                  </TouchableOpacity>
                 )}
               </View>
-
-              <TouchableOpacity
-                onPress={() => handleDeleteAddress(address.id)}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Ionicons name="trash-outline" size={18} color={Colors.error} />
-              </TouchableOpacity>
-            </View>
-
-            <Text style={styles.streetText}>{address.street}</Text>
-            <Text style={styles.cityText}>
-              {address.city}, {address.state}
-            </Text>
-
-            {!address.isDefault && (
-              <TouchableOpacity
-                onPress={() => handleSetDefault(address.id)}
-                style={styles.setDefaultRow}
-              >
-                <Ionicons name="radio-button-off" size={16} color={Colors.primary} />
-                <Text style={styles.setDefaultText}>Set as default address</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        ))}
+            );
+          })
+        )}
 
         <CustomButton
-          title="Add New Address"
+          title="Add Address on Google Maps"
           variant="outline"
-          onPress={() => setModalVisible(true)}
-          icon={<Ionicons name="add-circle-outline" size={20} color={Colors.primary} />}
+          onPress={() => setPickerVisible(true)}
+          icon={<Ionicons name="map-outline" size={20} color={Colors.primary} />}
           iconPosition="left"
           style={{ marginTop: 8 }}
         />
       </ScrollView>
 
-      {/* Add Address Modal */}
-      <Modal
-        visible={modalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setModalVisible(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Add Delivery Address</Text>
-              <TouchableOpacity onPress={() => setModalVisible(false)}>
-                <Ionicons name="close" size={24} color={Colors.primaryText} />
-              </TouchableOpacity>
-            </View>
-
-            <CustomInput
-              label="Address Label"
-              placeholder="e.g. Home, Office, Studio"
-              value={title}
-              onChangeText={setTitle}
-            />
-
-            <CustomInput
-              label="Street Address"
-              placeholder="e.g. 14 Admiralty Way, Lekki Phase 1"
-              value={street}
-              onChangeText={setStreet}
-            />
-
-            <CustomInput
-              label="City"
-              placeholder="e.g. Lagos"
-              value={city}
-              onChangeText={setCity}
-            />
-
-            <CustomInput
-              label="State"
-              placeholder="e.g. Lagos State"
-              value={state}
-              onChangeText={setState}
-            />
-
-            <CustomButton
-              title="Save Address"
-              onPress={handleAddAddress}
-              style={{ marginTop: 10 }}
-            />
-          </View>
-        </View>
-      </Modal>
+      <AddressPickerModal
+        visible={pickerVisible}
+        onClose={() => setPickerVisible(false)}
+        onConfirm={handleConfirmPickedAddress}
+        submitLabel="Save Delivery Address"
+      />
     </SafeAreaView>
   );
 }
@@ -216,6 +171,35 @@ const styles = StyleSheet.create({
     padding: 16,
     paddingBottom: 32,
     gap: 12,
+  },
+  emptyCard: {
+    backgroundColor: Colors.white,
+    borderRadius: 20,
+    padding: 28,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  emptyIconCircle: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: Colors.lightPurple,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  emptyTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: Colors.primaryText,
+    marginBottom: 6,
+  },
+  emptySub: {
+    fontSize: 13,
+    color: Colors.secondaryText,
+    textAlign: 'center',
+    lineHeight: 20,
   },
   addressCard: {
     backgroundColor: Colors.white,
@@ -242,7 +226,8 @@ const styles = StyleSheet.create({
   tagRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    flexWrap: 'wrap',
+    gap: 6,
   },
   tagBadge: {
     backgroundColor: Colors.lightPurple,
@@ -265,6 +250,20 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '800',
     color: '#15152D',
+  },
+  gpsBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: '#E8F8F0',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  gpsBadgeText: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: Colors.success,
   },
   streetText: {
     fontSize: 15,
@@ -289,27 +288,5 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: Colors.primary,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: Colors.overlay,
-    justifyContent: 'flex-end',
-  },
-  modalContent: {
-    backgroundColor: Colors.white,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 24,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 16,
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: Colors.primaryText,
   },
 });

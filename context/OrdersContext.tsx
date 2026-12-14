@@ -10,6 +10,10 @@ export interface PlaceOrderInput extends Omit<Order, 'id' | 'date' | 'trackingNu
   customerPhone?: string;
   city?: string;
   state?: string;
+  formattedAddress?: string;
+  placeId?: string;
+  latitude?: number;
+  longitude?: number;
 }
 
 interface OrdersContextType {
@@ -81,6 +85,10 @@ export const OrdersProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       customerPhone: orderData.customerPhone,
       city: orderData.city,
       state: orderData.state,
+      formattedAddress: orderData.formattedAddress,
+      placeId: orderData.placeId,
+      latitude: orderData.latitude,
+      longitude: orderData.longitude,
     });
 
     if (!liveOrder) {

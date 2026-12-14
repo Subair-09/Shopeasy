@@ -7,7 +7,14 @@ import {
   customerGetProfile,
   customerUpdateProfile,
   customerAddAddress,
+  customerSetDefaultAddress,
+  customerDeleteAddress,
 } from '../controllers/customerAuth';
+import {
+  mapsAutocomplete,
+  mapsPlaceDetails,
+  mapsReverseGeocode,
+} from '../controllers/mapsController';
 import {
   customerGetProducts,
   customerGetProductById,
@@ -59,6 +66,11 @@ router.get('/settings', customerGetSettings);
 router.get('/promotions', customerGetPromotions);
 router.post('/promotions/validate', customerValidatePromoCode);
 
+// ==================== Google Maps & Places Proxy Routes ====================
+router.get('/maps/autocomplete', mapsAutocomplete);
+router.get('/maps/place-details', mapsPlaceDetails);
+router.get('/maps/reverse-geocode', mapsReverseGeocode);
+
 // ==================== Customer Auth Routes ====================
 router.post('/auth/register', validate(CustomerRegisterSchema), customerRegister);
 router.post('/auth/login', validate(CustomerLoginSchema), customerLogin);
@@ -72,6 +84,8 @@ router.use(authenticateCustomer);
 router.get('/auth/profile', customerGetProfile);
 router.put('/auth/profile', customerUpdateProfile);
 router.post('/auth/address', customerAddAddress);
+router.patch('/auth/address/:addressId/default', customerSetDefaultAddress);
+router.delete('/auth/address/:addressId', customerDeleteAddress);
 router.post('/upload', uploadSingleImage, uploadImage);
 
 // Reviews & Ratings

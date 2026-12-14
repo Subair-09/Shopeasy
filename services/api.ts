@@ -409,11 +409,29 @@ export const addCustomerAddressAPI = async (address: {
   street: string;
   city: string;
   state: string;
+  formattedAddress?: string;
+  placeId?: string;
+  latitude?: number;
+  longitude?: number;
   isDefault?: boolean;
-}): Promise<any> => {
+}): Promise<any[] | null> => {
   const json = await request('/customer/auth/address', {
     method: 'POST',
     body: JSON.stringify(address),
+  });
+  return json?.data?.addresses || null;
+};
+
+export const setDefaultCustomerAddressAPI = async (addressId: string): Promise<any[] | null> => {
+  const json = await request(`/customer/auth/address/${addressId}/default`, {
+    method: 'PATCH',
+  });
+  return json?.data?.addresses || null;
+};
+
+export const deleteCustomerAddressAPI = async (addressId: string): Promise<any[] | null> => {
+  const json = await request(`/customer/auth/address/${addressId}`, {
+    method: 'DELETE',
   });
   return json?.data?.addresses || null;
 };
@@ -443,6 +461,10 @@ export const createCustomerOrderAPI = async (orderPayload: {
   customerPhone?: string;
   city?: string;
   state?: string;
+  formattedAddress?: string;
+  placeId?: string;
+  latitude?: number;
+  longitude?: number;
 }): Promise<any> => {
   const backendPayload = {
     items: orderPayload.items.map((it) => ({
@@ -460,6 +482,10 @@ export const createCustomerOrderAPI = async (orderPayload: {
       phone: orderPayload.customerPhone || '',
       street: orderPayload.deliveryAddress,
       addressLine1: orderPayload.deliveryAddress,
+      formattedAddress: orderPayload.formattedAddress || orderPayload.deliveryAddress,
+      placeId: orderPayload.placeId || '',
+      latitude: orderPayload.latitude,
+      longitude: orderPayload.longitude,
       city: orderPayload.city || 'Lagos',
       state: orderPayload.state || 'Lagos State',
       postalCode: '100001',

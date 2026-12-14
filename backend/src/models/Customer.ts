@@ -2,10 +2,15 @@ import { Schema, model, Document } from 'mongoose';
 import bcrypt from 'bcryptjs';
 
 export interface ICustomerAddress {
+  _id?: string;
   title: string;
   street: string;
   city: string;
   state: string;
+  formattedAddress?: string;
+  placeId?: string;
+  latitude?: number;
+  longitude?: number;
   isDefault: boolean;
 }
 
@@ -46,6 +51,10 @@ const CustomerSchema = new Schema<ICustomer>(
         street: { type: String, required: true },
         city: { type: String, required: true },
         state: { type: String, required: true },
+        formattedAddress: { type: String, default: '' },
+        placeId: { type: String, default: '' },
+        latitude: { type: Number },
+        longitude: { type: Number },
         isDefault: { type: Boolean, default: false },
       },
     ],

@@ -246,7 +246,17 @@ export const customerUpdateProfile = async (req: any, res: Response): Promise<vo
 export const customerAddAddress = async (req: any, res: Response): Promise<void> => {
   try {
     const customer = req.customer;
-    const { title = 'Home', street, city, state, isDefault } = req.body;
+    const {
+      title = 'Home',
+      street,
+      city,
+      state,
+      formattedAddress,
+      placeId,
+      latitude,
+      longitude,
+      isDefault,
+    } = req.body;
 
     if (!street || !city || !state) {
       res.status(400).json({ success: false, message: 'Street, city, and state are required' });
@@ -257,16 +267,21 @@ export const customerAddAddress = async (req: any, res: Response): Promise<void>
       customer.addresses = [];
     }
 
-    if (isDefault) {
+    const shouldBeDefault = Boolean(isDefault) || customer.addresses.length === 0;
+    if (shouldBeDefault) {
       customer.addresses.forEach((a: any) => (a.isDefault = false));
     }
 
     customer.addresses.push({
-      title,
-      street,
-      city,
-      state,
-      isDefault: isDefault || customer.addresses.length === 0,
+      title: String(title || 'Home').trim(),
+      street: String(street).trim(),
+      city: String(city).trim(),
+      state: String(state).trim(),
+      formattedAddress: formattedAddress ? String(formattedAddress).trim() : '',
+      placeId: placeId ? String(placeId).trim() : '',
+      latitude: typeof latitude === 'number' && Number.isFinite(latitude) ? latitude : undefined,
+      longitude: typeof longitude === 'number' && Number.isFinite(longitude) ? longitude : undefined,
+      isDefault: shouldBeDefault,
     });
 
     await customer.save();
@@ -274,6 +289,71 @@ export const customerAddAddress = async (req: any, res: Response): Promise<void>
     res.status(201).json({
       success: true,
       message: 'Address added successfully',
+      data: { addresses: customer.addresses },
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const customerSetDefaultAddress = async (req: any, res: Response): Promise<void> => {
+  try {
+    const customer = req.customer;
+    const { addressId } = req.params;
+
+    if (!customer.addresses || customer.addresses.length === 0) {
+      res.status(404).json({ success: false, message: 'No saved addresses found' });
+      return;
+    }
+
+    let found = false;
+    customer.addresses.forEach((a: any) => {
+      const match = String(a._id) === String(addressId);
+      if (match) found = true;
+      a.isDefault = match;
+    });
+
+    if (!found) {
+      res.status(404).json({ success: false, message: 'Address not found' });
+      return;
+    }
+
+    await customer.save();
+
+    res.json({
+      success: true,
+      message: 'Default address updated',
+      data: { addresses: customer.addresses },
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const customerDeleteAddress = async (req: any, res: Response): Promise<void> => {
+  try {
+    const customer = req.customer;
+    const { addressId } = req.params;
+
+    const beforeLen = (customer.addresses || []).length;
+    customer.addresses = (customer.addresses || []).filter(
+      (a: any) => String(a._id) !== String(addressId)
+    );
+
+    if (customer.addresses.length === beforeLen) {
+      res.status(404).json({ success: false, message: 'Address not found' });
+      return;
+    }
+
+    if (customer.addresses.length > 0 && !customer.addresses.some((a: any) => a.isDefault)) {
+      customer.addresses[0].isDefault = true;
+    }
+
+    await customer.save();
+
+    res.json({
+      success: true,
+      message: 'Address deleted',
       data: { addresses: customer.addresses },
     });
   } catch (error: any) {
