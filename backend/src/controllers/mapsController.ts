@@ -1,19 +1,23 @@
 import { Request, Response } from 'express';
 import { ENV } from '../config/env';
 
-interface GoogleAddressComponent {
-  long_name: string;
-  short_name: string;
+interface AnyAddressComponent {
+  long_name?: string;
+  short_name?: string;
+  longText?: string;
+  shortText?: string;
   types: string[];
 }
 
 const parseAddressComponents = (
-  components: GoogleAddressComponent[] = [],
+  components: AnyAddressComponent[] = [],
   formattedAddress: string = '',
   placeName?: string
 ) => {
-  const getComp = (type: string) =>
-    components.find((c) => c.types.includes(type))?.long_name || '';
+  const getComp = (type: string) => {
+    const match = components.find((c) => Array.isArray(c.types) && c.types.includes(type));
+    return match?.longText || match?.long_name || '';
+  };
 
   const streetNumber = getComp('street_number');
   const route = getComp('route');
@@ -70,6 +74,46 @@ export const mapsAutocomplete = async (req: Request, res: Response): Promise<voi
       return;
     }
 
+    // 1. Primary: Google Places API (New) — required for all modern Google Cloud projects
+    const newBody: Record<string, any> = {
+      input,
+      languageCode: 'en',
+    };
+    if (sessiontoken) newBody.sessionToken = sessiontoken;
+    if (country && country !== 'all') {
+      newBody.includedRegionCodes = [country];
+    }
+
+    const newRes = await fetch('https://places.googleapis.com/v1/places:autocomplete', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': apiKey,
+      },
+      body: JSON.stringify(newBody),
+    });
+
+    if (newRes.ok) {
+      const newData: any = await newRes.json();
+      const suggestions = Array.isArray(newData?.suggestions) ? newData.suggestions : [];
+      const predictions = suggestions
+        .map((s: any) => s?.placePrediction)
+        .filter(Boolean)
+        .map((p: any) => ({
+          placeId: p.placeId,
+          description: p.text?.text || '',
+          mainText: p.structuredFormat?.mainText?.text || p.text?.text || '',
+          secondaryText: p.structuredFormat?.secondaryText?.text || '',
+        }));
+
+      res.json({
+        success: true,
+        data: { predictions, source: 'google' },
+      });
+      return;
+    }
+
+    // 2. Fallback: Legacy Google Places Autocomplete API (for older projects with legacy enabled)
     const params = new URLSearchParams({
       input,
       key: apiKey,
@@ -78,29 +122,33 @@ export const mapsAutocomplete = async (req: Request, res: Response): Promise<voi
     if (sessiontoken) params.set('sessiontoken', sessiontoken);
     if (country && country !== 'all') params.set('components', `country:${country}`);
 
-    const response = await fetch(
+    const legacyRes = await fetch(
       `https://maps.googleapis.com/maps/api/place/autocomplete/json?${params.toString()}`
     );
-    const data: any = await response.json();
+    const legacyData: any = await legacyRes.json();
 
-    if (data.status !== 'OK' && data.status !== 'ZERO_RESULTS') {
-      res.status(502).json({
-        success: false,
-        message: data.error_message || `Google Places error: ${data.status}`,
+    if (legacyData.status === 'OK' || legacyData.status === 'ZERO_RESULTS') {
+      const predictions = (legacyData.predictions || []).map((p: any) => ({
+        placeId: p.place_id,
+        description: p.description,
+        mainText: p.structured_formatting?.main_text || p.description,
+        secondaryText: p.structured_formatting?.secondary_text || '',
+      }));
+
+      res.json({
+        success: true,
+        data: { predictions, source: 'google' },
       });
       return;
     }
 
-    const predictions = (data.predictions || []).map((p: any) => ({
-      placeId: p.place_id,
-      description: p.description,
-      mainText: p.structured_formatting?.main_text || p.description,
-      secondaryText: p.structured_formatting?.secondary_text || '',
-    }));
-
-    res.json({
-      success: true,
-      data: { predictions, source: 'google' },
+    const newErr = await newRes.json().catch(() => ({} as any));
+    res.status(502).json({
+      success: false,
+      message:
+        newErr?.error?.message ||
+        legacyData?.error_message ||
+        `Google Places error (${newRes.status})`,
     });
   } catch (error: any) {
     res.status(500).json({
@@ -131,6 +179,41 @@ export const mapsPlaceDetails = async (req: Request, res: Response): Promise<voi
       return;
     }
 
+    // 1. Primary: Google Places API (New)
+    const newParams = new URLSearchParams({ languageCode: 'en' });
+    if (sessiontoken) newParams.set('sessionToken', sessiontoken);
+
+    const newRes = await fetch(
+      `https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}?${newParams.toString()}`,
+      {
+        headers: {
+          'X-Goog-Api-Key': apiKey,
+          'X-Goog-FieldMask': 'id,displayName,formattedAddress,location,addressComponents',
+        },
+      }
+    );
+
+    if (newRes.ok) {
+      const place: any = await newRes.json();
+      const parsed = parseAddressComponents(
+        place.addressComponents || [],
+        place.formattedAddress || '',
+        place.displayName?.text
+      );
+
+      res.json({
+        success: true,
+        data: {
+          placeId: place.id || placeId,
+          ...parsed,
+          latitude: place.location?.latitude,
+          longitude: place.location?.longitude,
+        },
+      });
+      return;
+    }
+
+    // 2. Fallback: Legacy Google Place Details API
     const params = new URLSearchParams({
       place_id: placeId,
       fields: 'address_components,formatted_address,geometry,name,place_id',
@@ -138,34 +221,38 @@ export const mapsPlaceDetails = async (req: Request, res: Response): Promise<voi
     });
     if (sessiontoken) params.set('sessiontoken', sessiontoken);
 
-    const response = await fetch(
+    const legacyRes = await fetch(
       `https://maps.googleapis.com/maps/api/place/details/json?${params.toString()}`
     );
-    const data: any = await response.json();
+    const legacyData: any = await legacyRes.json();
 
-    if (data.status !== 'OK' || !data.result) {
-      res.status(502).json({
-        success: false,
-        message: data.error_message || `Google Place Details error: ${data.status}`,
+    if (legacyData.status === 'OK' && legacyData.result) {
+      const result = legacyData.result;
+      const parsed = parseAddressComponents(
+        result.address_components,
+        result.formatted_address,
+        result.name
+      );
+
+      res.json({
+        success: true,
+        data: {
+          placeId: result.place_id || placeId,
+          ...parsed,
+          latitude: result.geometry?.location?.lat,
+          longitude: result.geometry?.location?.lng,
+        },
       });
       return;
     }
 
-    const result = data.result;
-    const parsed = parseAddressComponents(
-      result.address_components,
-      result.formatted_address,
-      result.name
-    );
-
-    res.json({
-      success: true,
-      data: {
-        placeId: result.place_id || placeId,
-        ...parsed,
-        latitude: result.geometry?.location?.lat,
-        longitude: result.geometry?.location?.lng,
-      },
+    const newErr = await newRes.json().catch(() => ({} as any));
+    res.status(502).json({
+      success: false,
+      message:
+        newErr?.error?.message ||
+        legacyData?.error_message ||
+        `Google Place Details error (${newRes.status})`,
     });
   } catch (error: any) {
     res.status(500).json({

@@ -35,8 +35,10 @@ export const createSessionToken = (): string =>
   `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
 interface GoogleAddressComponent {
-  long_name: string;
-  short_name: string;
+  long_name?: string;
+  short_name?: string;
+  longText?: string;
+  shortText?: string;
   types: string[];
 }
 
@@ -45,8 +47,10 @@ const parseGoogleComponents = (
   formattedAddress: string = '',
   placeName?: string
 ) => {
-  const getComp = (type: string) =>
-    components.find((c) => c.types.includes(type))?.long_name || '';
+  const getComp = (type: string) => {
+    const match = components.find((c) => Array.isArray(c.types) && c.types.includes(type));
+    return match?.longText || match?.long_name || '';
+  };
 
   const streetNumber = getComp('street_number');
   const route = getComp('route');
@@ -122,30 +126,38 @@ export const searchAddressAutocomplete = async (
     // Fall through to client Google key or OSM fallback
   }
 
-  // 2. Direct Google Places API (if EXPO_PUBLIC_GOOGLE_MAPS_API_KEY is set)
+  // 2. Direct Google Places API (New) if EXPO_PUBLIC_GOOGLE_MAPS_API_KEY is set
   if (CLIENT_GOOGLE_MAPS_KEY) {
     try {
-      const params = new URLSearchParams({
+      const body: Record<string, any> = {
         input: trimmed,
-        key: CLIENT_GOOGLE_MAPS_KEY,
-        language: 'en',
-      });
-      if (sessionToken) params.set('sessiontoken', sessionToken);
-      if (country && country !== 'all') params.set('components', `country:${country}`);
+        languageCode: 'en',
+      };
+      if (sessionToken) body.sessionToken = sessionToken;
+      if (country && country !== 'all') body.includedRegionCodes = [country];
 
-      const res = await fetch(
-        `https://maps.googleapis.com/maps/api/place/autocomplete/json?${params.toString()}`
-      );
-      const data = await res.json();
-      if (data.status === 'OK' || data.status === 'ZERO_RESULTS') {
+      const res = await fetch('https://places.googleapis.com/v1/places:autocomplete', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': CLIENT_GOOGLE_MAPS_KEY,
+        },
+        body: JSON.stringify(body),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const suggestions = Array.isArray(data?.suggestions) ? data.suggestions : [];
         return {
-          predictions: (data.predictions || []).map((p: any) => ({
-            placeId: p.place_id,
-            description: p.description,
-            mainText: p.structured_formatting?.main_text || p.description,
-            secondaryText: p.structured_formatting?.secondary_text || '',
-            source: 'google' as const,
-          })),
+          predictions: suggestions
+            .map((s: any) => s?.placePrediction)
+            .filter(Boolean)
+            .map((p: any) => ({
+              placeId: p.placeId,
+              description: p.text?.text || '',
+              mainText: p.structuredFormat?.mainText?.text || p.text?.text || '',
+              secondaryText: p.structuredFormat?.secondaryText?.text || '',
+              source: 'google' as const,
+            })),
           source: 'google',
         };
       }
@@ -253,33 +265,39 @@ export const getPlaceDetails = async (
     // Fall through to client Google key
   }
 
-  // 2. Direct Google Place Details API
+  // 2. Direct Google Place Details API (New)
   if (CLIENT_GOOGLE_MAPS_KEY) {
     try {
-      const params = new URLSearchParams({
-        place_id: prediction.placeId,
-        fields: 'address_components,formatted_address,geometry,name,place_id',
-        key: CLIENT_GOOGLE_MAPS_KEY,
-      });
-      if (sessionToken) params.set('sessiontoken', sessionToken);
+      const params = new URLSearchParams({ languageCode: 'en' });
+      if (sessionToken) params.set('sessionToken', sessionToken);
 
       const res = await fetch(
-        `https://maps.googleapis.com/maps/api/place/details/json?${params.toString()}`
+        `https://places.googleapis.com/v1/places/${encodeURIComponent(
+          prediction.placeId
+        )}?${params.toString()}`,
+        {
+          headers: {
+            'X-Goog-Api-Key': CLIENT_GOOGLE_MAPS_KEY,
+            'X-Goog-FieldMask': 'id,displayName,formattedAddress,location,addressComponents',
+          },
+        }
       );
-      const data = await res.json();
-      if (data.status === 'OK' && data.result?.geometry?.location) {
-        const parsed = parseGoogleComponents(
-          data.result.address_components,
-          data.result.formatted_address,
-          data.result.name
-        );
-        return {
-          placeId: data.result.place_id || prediction.placeId,
-          ...parsed,
-          latitude: data.result.geometry.location.lat,
-          longitude: data.result.geometry.location.lng,
-          source: 'google',
-        };
+      if (res.ok) {
+        const place = await res.json();
+        if (place?.location) {
+          const parsed = parseGoogleComponents(
+            place.addressComponents || [],
+            place.formattedAddress || '',
+            place.displayName?.text
+          );
+          return {
+            placeId: place.id || prediction.placeId,
+            ...parsed,
+            latitude: place.location.latitude,
+            longitude: place.location.longitude,
+            source: 'google',
+          };
+        }
       }
     } catch {
       // Fall through
