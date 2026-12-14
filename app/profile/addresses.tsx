@@ -53,7 +53,7 @@ export default function AddressesScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
       <Header
         title="My Addresses"
         rightAction={

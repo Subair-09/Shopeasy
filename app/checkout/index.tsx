@@ -10,7 +10,7 @@ import {
   ActivityIndicator,
   Platform,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
@@ -46,6 +46,7 @@ interface PendingPaystackSession {
 
 export default function CheckoutScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { user, addAddress } = useAuth();
   const { cart, subtotal, discountAmount, appliedPromo, clearCart } = useCart();
   const { placeOrder, refreshOrders } = useOrders();
@@ -704,7 +705,12 @@ export default function CheckoutScreen() {
       )}
 
       {/* Place Order Bar */}
-      <View style={styles.bottomBar}>
+      <View
+        style={[
+          styles.bottomBar,
+          { paddingBottom: Math.max(insets.bottom, 14) + 6 },
+        ]}
+      >
         <View style={styles.bottomPriceCol}>
           <Text style={styles.bottomPriceLabel}>Total Amount</Text>
           <Text style={styles.bottomPriceValue}>{formatNaira(finalTotal)}</Text>

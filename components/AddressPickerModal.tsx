@@ -13,7 +13,7 @@ import {
   Alert,
   Keyboard,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import MapView, { Marker, PROVIDER_GOOGLE, Region } from 'react-native-maps';
@@ -66,6 +66,7 @@ export const AddressPickerModal: React.FC<AddressPickerModalProps> = ({
   initialTitle = 'Home',
   submitLabel = 'Confirm Delivery Address',
 }) => {
+  const insets = useSafeAreaInsets();
   const mapRef = useRef<MapView | null>(null);
   const sessionTokenRef = useRef<string>(createSessionToken());
 
@@ -442,7 +443,10 @@ export const AddressPickerModal: React.FC<AddressPickerModalProps> = ({
           {/* Bottom Address Confirmation Sheet */}
           <ScrollView
             style={styles.bottomSheet}
-            contentContainerStyle={styles.bottomSheetContent}
+            contentContainerStyle={[
+              styles.bottomSheetContent,
+              { paddingBottom: Math.max(insets.bottom, 20) + 12 },
+            ]}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >

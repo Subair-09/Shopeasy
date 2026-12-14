@@ -8,7 +8,7 @@ import {
   Modal,
   RefreshControl,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Colors from '../../constants/colors';
@@ -32,6 +32,7 @@ const LOCATIONS = ['Lagos', 'Abuja', 'Port Harcourt', 'Ibadan', 'Enugu', 'Kano']
 
 export default function HomeScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const { unreadCount } = useNotifications();
   const { cart, applyPromoCode } = useCart();
@@ -293,7 +294,7 @@ export default function HomeScreen() {
           activeOpacity={1}
           onPress={() => setLocationModalVisible(false)}
         >
-          <View style={styles.modalContent}>
+          <View style={[styles.modalContent, { paddingBottom: Math.max(insets.bottom, 24) + 12 }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Select Delivery Location</Text>
               <TouchableOpacity onPress={() => setLocationModalVisible(false)}>

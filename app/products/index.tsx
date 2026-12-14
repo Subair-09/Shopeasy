@@ -80,7 +80,7 @@ export default function ProductsListScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
       <Header title="Explore Products" />
 
       {/* Search Input */}
