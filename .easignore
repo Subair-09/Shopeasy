@@ -1,5 +1,6 @@
 admin/
 backend/
+playstore-assets/
 node_modules/
 .expo/
 .git/
