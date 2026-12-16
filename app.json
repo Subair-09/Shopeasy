@@ -20,7 +20,8 @@
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO"
       ],
-      "package": "com.nuddywale.shopeasy"
+      "package": "com.nuddywale.shopeasy",
+      "versionCode": 6
     },
     "web": {
       "favicon": "./assets/favicon.png"
