@@ -8,12 +8,14 @@ import { sanitizePaymentError } from './services/paystack';
 import adminRoutes from './routes/adminRoutes';
 import customerRoutes from './routes/customerRoutes';
 import paymentRoutes from './routes/paymentRoutes';
+import legalRoutes from './routes/legalRoutes';
 
 const app: Application = express();
 
 // Security and middleware
 app.use(helmet({
   crossOriginResourcePolicy: false,
+  contentSecurityPolicy: false,
 }));
 
 app.use(cors({
@@ -96,6 +98,9 @@ app.get('/api/v1/health/db', async (_req: Request, res: Response) => {
     timestamp: new Date().toISOString(),
   });
 });
+
+// Legal & Google Play Policy Pages (Privacy Policy, Account Deletion, Data Deletion)
+app.use('/', legalRoutes);
 
 // API Routes
 app.use('/api/v1/admin', adminRoutes);
